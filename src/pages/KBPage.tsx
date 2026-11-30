@@ -1565,9 +1565,10 @@ export default function KBPage() {
    *
    * Status only moves forward: a draft the read returns verified or discarded
    * is taken from it, text included. A draft it returns as a draft keeps the
-   * page's copy when the page wrote it, or applied a read that started later,
-   * after this read started; when that is the adopted draft, the editor keeps
-   * its copy too. A draft the read does not list is gone.
+   * page's copy when the page holds it as verified, or when the page wrote it,
+   * or applied a read that started later, after this read started; when that is
+   * the adopted draft, the editor keeps its copy too. A draft the read does not
+   * list is gone.
    */
   const adoptServerConversion = async (
     conversionId: string,
@@ -1598,18 +1599,24 @@ export default function KBPage() {
       if (d.status === 'draft' && newest > readStart) kept.add(d.draft_id);
       else draftVersions.current.last.set(key, Math.max(newest, readStart));
     }
+    // A read never puts a draft the page holds as verified back to draft.
+    const keeps = (mine: ConversionDraft, d: ConversionDraft) =>
+      d.status === 'draft' && (mine.status === 'verified' || kept.has(d.draft_id));
     setConversion((prev) => {
       if (!prev || prev.conversion_id !== conversionId) return fresh;
       const local = new Map(prev.drafts.map((d) => [d.draft_id, d]));
       return {
         ...fresh,
-        drafts: fresh.drafts.map((d) => (kept.has(d.draft_id) ? local.get(d.draft_id) ?? d : d)),
+        drafts: fresh.drafts.map((d) => {
+          const mine = local.get(d.draft_id);
+          return mine && keeps(mine, d) ? mine : d;
+        }),
       };
     });
     const serverDraft = fresh.drafts.find((d) => d.draft_id === draftId);
     if (serverDraft && kept.has(draftId)) return 'adopted';
     if (serverDraft) {
-      setEditingDraft((open) => (open && open.draft_id === draftId ? serverDraft : open));
+      setEditingDraft((open) => (open && open.draft_id === draftId && !keeps(open, serverDraft) ? serverDraft : open));
       // Remount only an editor on this draft: one opened on another since holds unsaved text.
       if (editorIsOnIt()) setEditorSync((n) => n + 1);
       return 'adopted';

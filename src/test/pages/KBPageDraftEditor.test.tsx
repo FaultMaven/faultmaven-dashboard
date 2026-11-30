@@ -747,6 +747,27 @@ describe('KBPage draft editor — it shows the draft the server holds', () => {
         expect(textarea()).toHaveValue(OTHER_EDIT_TEXT);
       });
 
+      it("a refusal's reload that lands with the draft unverified after an older resync applied it verified leaves it activated", async () => {
+        const resync = await holdResyncOfOpenDraft();
+        // A verify is refused; its reload starts after the resync, and is held too.
+        verifyDraft.mockRejectedValueOnce(draftConflict('changed_during_verification', CHANGED_DURING_VERIFICATION));
+        const reload = deferred<ReturnType<typeof draftConversion>>();
+        getConversion.mockReturnValueOnce(reload.promise);
+        await activateFromEditor();
+
+        // Another session verified the draft: the server answered the reload before that, the resync after.
+        await act(async () => {
+          resync.resolve(verifiedConversion());
+        });
+        expectActivatedReadOnly();
+        await act(async () => {
+          reload.resolve(draftConversion(OTHER_EDIT_TEXT));
+        });
+
+        expect(textarea()).toHaveValue(VERIFIED_TEXT);
+        expectActivatedReadOnly();
+      });
+
       it('a draft marked activated by hand shows the text an older resync brings back verified', async () => {
         const resync = await holdResyncOfOpenDraft();
         // The verify succeeds and its own reload fails, so the page marks the draft activated by hand.
