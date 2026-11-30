@@ -587,6 +587,248 @@ describe('KBPage draft editor — it shows the draft the server holds', () => {
       expect(textarea()).toHaveValue(MY_EDIT_TEXT);
     });
 
+    describe('a resync keeps what the page learned after it started (faultmaven#3018)', () => {
+      const D2_TEXT = RUNBOOK_TEXT.replace('Redis', 'Valkey');
+      const second = (overrides: Partial<Parameters<typeof makeDraft>[0]> = {}) =>
+        makeDraft({ draft_id: 'draft-2', title: 'Second in same conversion', content: D2_TEXT, ...overrides });
+      const both = (first = makeDraft(), other = second()) => makeConversion([first, other]);
+      const verifiedD1 = () => makeDraft({ status: 'verified', content: VERIFIED_TEXT });
+      const verifyAnswer = (draftId: string) => ({
+        draft_id: draftId,
+        runbook_id: 'redis-oom',
+        status: 'verified' as const,
+        knowledge_item_id: 'ki-1',
+        ingested: true,
+        ingested_at: null,
+        collection: 'knowledge',
+        chunks_created: 1,
+      });
+
+      /** A selection Activate of the first draft ends with its editor open; the resync it starts is held. */
+      async function holdResyncOfFirstOfTwo() {
+        listAllDrafts.mockResolvedValue([makeDraftSummary(), makeDraftSummary({ draft_id: 'draft-2', title: 'Second in same conversion' })]);
+        await act(async () => {
+          render(<MemoryRouter initialEntries={['/kb?tab=drafts']}><KBPage /></MemoryRouter>);
+        });
+        await screen.findByRole('button', { name: /Second in same conversion/ });
+        await act(async () => {
+          fireEvent.click(screen.getAllByRole('checkbox')[1]);
+        });
+        const batch = deferred<ReturnType<typeof batchOf>>();
+        verifyBatch.mockReturnValue(batch.promise);
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+        });
+        getConversion.mockResolvedValueOnce(both());
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: /Redis out of memory/ }));
+        });
+        await act(async () => {
+          fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+        });
+        const resync = deferred<ReturnType<typeof both>>();
+        getConversion.mockReturnValueOnce(resync.promise);
+        await act(async () => {
+          batch.resolve(batchOf('verified'));
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Back to Results' }));
+        });
+        return resync;
+      }
+
+      /** A selection Activate the server could not apply ends with the draft's editor open; its resync is held. */
+      async function holdResyncOfOpenDraft() {
+        await renderDraftsTab();
+        await act(async () => {
+          fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }));
+        });
+        const batch = deferred<ReturnType<typeof batchOf>>();
+        verifyBatch.mockReturnValue(batch.promise);
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
+        });
+        await openDraftInEditor();
+        const resync = deferred<ReturnType<typeof draftConversion>>();
+        getConversion.mockReturnValueOnce(resync.promise);
+        await act(async () => {
+          batch.resolve(batchOf('failed'));
+        });
+        return resync;
+      }
+
+      async function activateSecondFromResults() {
+        verifyDraft.mockResolvedValueOnce(verifyAnswer('draft-2'));
+        await act(async () => {
+          fireEvent.click(screen.getAllByRole('button', { name: 'Activate' })[1]);
+        });
+        await act(async () => {
+          fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm' }));
+        });
+        expect(verifyDraft).toHaveBeenCalledWith('conv-1', 'draft-2');
+      }
+
+      /** Both drafts read as activated: neither card offers Edit or Activate. */
+      function expectBothActivated() {
+        expect(screen.getAllByText('Activated')).toHaveLength(2);
+        expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
+      }
+
+      async function saveEdit() {
+        await type(MY_EDIT_TEXT);
+        updateDraft.mockResolvedValueOnce(makeDraft({ content: MY_EDIT_TEXT }));
+        await save();
+      }
+
+      it('a sibling draft saved while the resync was out keeps its saved text', async () => {
+        const resync = await holdResyncOfFirstOfTwo();
+        await act(async () => {
+          fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[1]);
+        });
+        await type(MY_EDIT_TEXT);
+        updateDraft.mockResolvedValueOnce(second({ content: MY_EDIT_TEXT }));
+        await save();
+
+        // The resync lands with the second draft as it was before the save.
+        await act(async () => {
+          resync.resolve(both(verifiedD1()));
+        });
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Back to Results' }));
+        });
+        // The first draft is activated now, so the only Edit is the second's.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+        });
+
+        expect(textarea()).toHaveValue(MY_EDIT_TEXT);
+      });
+
+      it('a sibling draft marked activated while the resync was out stays activated', async () => {
+        const resync = await holdResyncOfFirstOfTwo();
+        // The second draft's verify succeeds, and its own reload fails.
+        getConversion.mockRejectedValueOnce(new APIError('Bad gateway', 502));
+        await activateSecondFromResults();
+
+        // The resync lands with the second draft still a draft.
+        await act(async () => {
+          resync.resolve(both(verifiedD1()));
+        });
+
+        expectBothActivated();
+      });
+
+      it("a sibling draft whose verify reload succeeded stays activated when an older resync lands", async () => {
+        const resync = await holdResyncOfFirstOfTwo();
+        getConversion.mockResolvedValueOnce(both(verifiedD1(), second({ status: 'verified' })));
+        await activateSecondFromResults();
+        expectBothActivated();
+
+        // The resync started before that reload, and lands with the second draft still a draft.
+        await act(async () => {
+          resync.resolve(both(verifiedD1()));
+        });
+
+        expectBothActivated();
+      });
+
+      it("a refusal's reload is kept when an older resync lands with the text before it", async () => {
+        const resync = await holdResyncOfOpenDraft();
+        verifyDraft.mockRejectedValueOnce(draftConflict('changed_during_verification', CHANGED_DURING_VERIFICATION));
+        getConversion.mockResolvedValueOnce(draftConversion(OTHER_EDIT_TEXT));
+        await activateFromEditor();
+        expect(textarea()).toHaveValue(OTHER_EDIT_TEXT);
+
+        await act(async () => {
+          resync.resolve(draftConversion());
+        });
+
+        expect(textarea()).toHaveValue(OTHER_EDIT_TEXT);
+      });
+
+      it("a refusal's reload that lands with the draft unverified after an older resync applied it verified leaves it activated", async () => {
+        const resync = await holdResyncOfOpenDraft();
+        // A verify is refused; its reload starts after the resync, and is held too.
+        verifyDraft.mockRejectedValueOnce(draftConflict('changed_during_verification', CHANGED_DURING_VERIFICATION));
+        const reload = deferred<ReturnType<typeof draftConversion>>();
+        getConversion.mockReturnValueOnce(reload.promise);
+        await activateFromEditor();
+
+        // Another session verified the draft: the server answered the reload before that, the resync after.
+        await act(async () => {
+          resync.resolve(verifiedConversion());
+        });
+        expectActivatedReadOnly();
+        await act(async () => {
+          reload.resolve(draftConversion(OTHER_EDIT_TEXT));
+        });
+
+        expect(textarea()).toHaveValue(VERIFIED_TEXT);
+        expectActivatedReadOnly();
+        // The page's own copy of the conversion stayed activated too.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Back to Results' }));
+        });
+        expect(screen.getByText('Activated')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
+      });
+
+      it('a draft marked activated by hand shows the text an older resync brings back verified', async () => {
+        const resync = await holdResyncOfOpenDraft();
+        // The verify succeeds and its own reload fails, so the page marks the draft activated by hand.
+        verifyDraft.mockResolvedValueOnce(verifyAnswer('draft-1'));
+        getConversion.mockRejectedValueOnce(new APIError('Bad gateway', 502));
+        await activateFromEditor();
+        expect(textarea()).toHaveValue(RUNBOOK_TEXT);
+
+        await act(async () => {
+          resync.resolve(verifiedConversion());
+        });
+
+        expect(textarea()).toHaveValue(VERIFIED_TEXT);
+        expectActivatedReadOnly();
+      });
+
+      it('a save of the open draft while its resync was out keeps the saved text in the editor', async () => {
+        const resync = await holdResyncOfOpenDraft();
+        await saveEdit();
+
+        // The resync lands with the draft as it was before the save.
+        await act(async () => {
+          resync.resolve(draftConversion());
+        });
+
+        expect(textarea()).toHaveValue(MY_EDIT_TEXT);
+        expect(textarea()).not.toHaveAttribute('readonly');
+      });
+
+      it('a resync that returns the saved draft verified shows the verified copy, with no Save', async () => {
+        const resync = await holdResyncOfOpenDraft();
+        await saveEdit();
+
+        // The server verified the draft after the save, before it answered the resync.
+        await act(async () => {
+          resync.resolve(verifiedConversion());
+        });
+
+        expect(textarea()).toHaveValue(VERIFIED_TEXT);
+        expectActivatedReadOnly();
+      });
+
+      it('a resync that no longer lists a draft saved while it was out closes the editor', async () => {
+        const resync = await holdResyncOfOpenDraft();
+        await saveEdit();
+
+        await act(async () => {
+          resync.resolve(makeConversion([]));
+        });
+
+        expect(screen.queryByRole('textbox', { name: 'Runbook content' })).not.toBeInTheDocument();
+      });
+    });
+
     it("a batch's resync that fails with a 404 after the same draft's editor was closed and reopened leaves that editor (faultmaven#2456)", async () => {
       await renderDraftsTab();
       const batch = deferred<ReturnType<typeof batchOf>>();

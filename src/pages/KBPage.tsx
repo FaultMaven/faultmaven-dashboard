@@ -1536,6 +1536,18 @@ export default function KBPage() {
         : null;
   });
 
+  // One sequence over the conversion reads `adoptServerConversion` starts and
+  // the page's own draft writes (a save, a draft marked activated), and per
+  // draft the newest of them that set the page's copy: a write by its own
+  // number, an applied read by the number it started with. A read that started
+  // before that number cannot know of it (faultmaven#3018).
+  const draftVersions = useRef({ seq: 0, last: new Map<string, number>() });
+  const draftKey = (conversionId: string, draftId: string) => `${conversionId}/${draftId}`;
+  const recordDraftWrite = (conversionId: string, draftId: string) => {
+    const versions = draftVersions.current;
+    versions.last.set(draftKey(conversionId, draftId), ++versions.seq);
+  };
+
   /**
    * Replace what the page holds of a conversion with the server's copy, and the
    * open editor's draft with it.
@@ -1550,6 +1562,13 @@ export default function KBPage() {
    * closed. `unavailable`: the refetch itself failed, and the page still holds
    * the old copy. `superseded`: an overlay was opened or closed while the
    * refetch was out, so the overlay is not this call's to change (faultmaven#2456).
+   *
+   * Status only moves forward: a draft the read returns verified or discarded
+   * is taken from it, text included. A draft it returns as a draft keeps the
+   * page's copy when the page holds it as verified, or when the page wrote it,
+   * or applied a read that started later, after this read started; when that is
+   * the adopted draft, the editor keeps its copy too. A draft the read does not
+   * list is gone.
    */
   const adoptServerConversion = async (
     conversionId: string,
@@ -1557,6 +1576,7 @@ export default function KBPage() {
   ): Promise<'adopted' | 'gone' | 'unavailable' | 'superseded'> => {
     const editorIsOnIt = () => openDraftRef.current?.draftId === draftId;
     const epoch = overlayEpoch.current;
+    const readStart = ++draftVersions.current.seq;
     let fresh: ConversionResponse;
     try {
       fresh = await getConversion(conversionId);
@@ -1572,10 +1592,31 @@ export default function KBPage() {
       return 'unavailable';
     }
     if (epoch !== overlayEpoch.current) return 'superseded';
-    setConversion(fresh);
+    const kept = new Set<string>();
+    for (const d of fresh.drafts) {
+      const key = draftKey(conversionId, d.draft_id);
+      const newest = draftVersions.current.last.get(key) ?? 0;
+      if (d.status === 'draft' && newest > readStart) kept.add(d.draft_id);
+      else draftVersions.current.last.set(key, Math.max(newest, readStart));
+    }
+    // A read never puts a draft the page holds as verified back to draft.
+    const keeps = (mine: ConversionDraft, d: ConversionDraft) =>
+      d.status === 'draft' && (mine.status === 'verified' || kept.has(d.draft_id));
+    setConversion((prev) => {
+      if (!prev || prev.conversion_id !== conversionId) return fresh;
+      const local = new Map(prev.drafts.map((d) => [d.draft_id, d]));
+      return {
+        ...fresh,
+        drafts: fresh.drafts.map((d) => {
+          const mine = local.get(d.draft_id);
+          return mine && keeps(mine, d) ? mine : d;
+        }),
+      };
+    });
     const serverDraft = fresh.drafts.find((d) => d.draft_id === draftId);
+    if (serverDraft && kept.has(draftId)) return 'adopted';
     if (serverDraft) {
-      setEditingDraft((open) => (open && open.draft_id === draftId ? serverDraft : open));
+      setEditingDraft((open) => (open && open.draft_id === draftId && !keeps(open, serverDraft) ? serverDraft : open));
       // Remount only an editor on this draft: one opened on another since holds unsaved text.
       if (editorIsOnIt()) setEditorSync((n) => n + 1);
       return 'adopted';
@@ -1591,9 +1632,11 @@ export default function KBPage() {
   /**
    * The server verified this draft and the page could not reload it: mark it
    * activated by hand so nothing offers to save or activate it again. Its text
-   * stays the last one the page saw, which the notice beside it says.
+   * stays the last one the page saw, which the notice beside it says, until a
+   * read brings the server's verified copy.
    */
-  const markDraftVerified = (draftId: string) => {
+  const markDraftVerified = (conversionId: string, draftId: string) => {
+    recordDraftWrite(conversionId, draftId);
     const mark = (d: ConversionDraft): ConversionDraft =>
       d.draft_id === draftId ? { ...d, status: 'verified' } : d;
     setConversion((prev) => prev ? { ...prev, drafts: prev.drafts.map(mark) } : prev);
@@ -1608,7 +1651,7 @@ export default function KBPage() {
   const handleDraftRefusal = async (err: APIError, conversionId: string, draftId: string) => {
     const outcome = await adoptServerConversion(conversionId, draftId);
     if (outcome === 'unavailable' && conflictReason(err) === 'already_verified') {
-      markDraftVerified(draftId);
+      markDraftVerified(conversionId, draftId);
     }
     loadDrafts();
     setActionError(
@@ -1637,6 +1680,7 @@ export default function KBPage() {
     setSaving(true);
     try {
       const updated = await updateDraft(conversionId, draftId, content);
+      recordDraftWrite(conversionId, updated.draft_id);
       setConversion((prev) => prev ? { ...prev, drafts: prev.drafts.map((d) => d.draft_id === updated.draft_id ? updated : d) } : prev);
       setEditingDraft(updated);
       return updated;
@@ -1663,7 +1707,7 @@ export default function KBPage() {
       const outcome = await adoptServerConversion(conversionId, draftId);
       if (outcome === 'unavailable') {
         // The verify itself succeeded.
-        markDraftVerified(draftId);
+        markDraftVerified(conversionId, draftId);
         setActionError('Activated, but the latest version of the runbook could not be loaded; reopen it to see its final text.');
       }
       loadDrafts();
