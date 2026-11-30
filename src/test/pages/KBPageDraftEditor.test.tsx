@@ -766,6 +766,13 @@ describe('KBPage draft editor — it shows the draft the server holds', () => {
 
         expect(textarea()).toHaveValue(VERIFIED_TEXT);
         expectActivatedReadOnly();
+        // The page's own copy of the conversion stayed activated too.
+        await act(async () => {
+          fireEvent.click(screen.getByRole('button', { name: 'Back to Results' }));
+        });
+        expect(screen.getByText('Activated')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
       });
 
       it('a draft marked activated by hand shows the text an older resync brings back verified', async () => {
