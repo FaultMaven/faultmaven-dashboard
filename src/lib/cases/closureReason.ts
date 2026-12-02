@@ -3,8 +3,8 @@
  *
  * Every closure label the Dashboard shows is the server's: a field of
  * `CaseDetail.outcome` (FaultMaven/faultmaven#2615), rendered verbatim. No
- * Dashboard source maps a `ClosureReason` to text; `reason` is only this
- * lookup's key. The contract publishes each value's meaning, and
+ * Dashboard source maps a `ClosureReason` to text; `reason` is read only to
+ * branch on, or as this lookup's key. The contract publishes each value's meaning, and
  * `pnpm generate:api-types` vendors it in `src/types/contract-vocabularies.json`
  * (FaultMaven/faultmaven#2411).
  */
