@@ -21,10 +21,10 @@ import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { collectBuildOutputOrExit, fail, finish } from './gate-support.mjs';
 
-/** Every class copilot-ui compares by `name` (at copilot-ui 3b62f77e), and where. */
+/** Every class copilot-ui compares by `name` (at copilot-ui c9607855), and where. */
 const COMPARED = {
-  AuthenticationError: 'lib/errors/classifier.ts, lib/utils/api-error-handler.ts, lib/api/services/case-service.ts',
-  SessionExpiredError: 'lib/api/client.ts, lib/api/services/case-service.ts',
+  AuthenticationError: 'lib/errors/classifier.ts, lib/utils/api-error-handler.ts',
+  SessionExpiredError: 'lib/api/client.ts',
   NetworkError: 'lib/errors/classifier.ts, lib/utils/api-error-handler.ts, lib/utils/retry.ts',
   TimeoutError: 'lib/errors/classifier.ts, lib/api/client.ts, lib/utils/retry.ts, lib/utils/keyed-turn-retry.ts',
   ValidationError: 'lib/errors/classifier.ts',

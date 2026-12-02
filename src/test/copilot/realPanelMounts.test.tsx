@@ -654,15 +654,11 @@ describe('a dock turn refused while a delete of its case runs (faultmaven-dashbo
 
 describe('the dock’s Case Closed card for a case closed mitigation_sufficient (faultmaven#2638)', () => {
   /**
-   * The card reads the closure's short label from the copilot-ui the Dashboard bundles, and
-   * before faultmaven-copilot#390 that read "Stabilized", beside "Mitigation applied" in the
-   * Issue tab on the same page (faultmaven#2100). Asserted against the REAL package, mounted as
-   * the dock mounts it, on the panel a closed case renders: header, card and transcript.
-   *
-   * A deliberate exception to this file's rule that its real-package tests do not check copy:
-   * the label is the owner's ruling on faultmaven#2100. It pins copilot copy inside the
-   * Dashboard, so it retires with S5 of FaultMaven/faultmaven#2615, which replaces both label
-   * tables with server fields: it is never a reason to keep the client table.
+   * The card and the header pill read the closure's labels from the case's outcome record, as
+   * the server publishes them (`CaseDetail.outcome.closure`, contract 16.12.0, #2615): the
+   * bundled copilot-ui keeps no label table of its own. Asserted against the REAL package,
+   * mounted as the dock mounts it, on the panel a closed case renders: header, card and
+   * transcript. The labels are synthetic, so only the server's fields can produce them.
    */
   const CASE_ID = 'case-1';
   const AT = '2026-11-08T08:00:00Z';
@@ -679,6 +675,16 @@ describe('the dock’s Case Closed card for a case closed mitigation_sufficient 
     resolved_at: null,
     closed_at: CLOSED_AT,
     closure_reason: 'mitigation_sufficient',
+    outcome: {
+      closure: {
+        reason: 'mitigation_sufficient',
+        label: 'Server label: the case closed on its mitigation.',
+        title: 'Server title',
+        short_label: 'Server Short',
+        statement: null,
+      },
+      solution_label: 'Not verified',
+    },
     user_id: 'u1',
     driver_id: 'u1',
     enterprise_id: 'ent-1',
@@ -756,7 +762,7 @@ describe('the dock’s Case Closed card for a case closed mitigation_sufficient 
     localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}hasCompletedFirstRun`, 'true');
   });
 
-  it('reads "Case Closed · Mitigated", and nothing on the panel says "Stabilized"', async () => {
+  it('reads the outcome record’s short label on the card and its title on the pill', async () => {
     vi.stubGlobal('fetch', stubBackend([], answerCase));
     // A fresh copy of the package: its store is module state, and the tests above leave theirs behind.
     vi.resetModules();
@@ -769,11 +775,11 @@ describe('the dock’s Case Closed card for a case closed mitigation_sufficient 
     );
 
     // The card renders once the case row has put the closed state on the panel's active case.
-    expect(await screen.findByText(/^Case Closed/)).toHaveTextContent(/^Case Closed · Mitigated$/);
-    // The header renders once `/ui` is read, with the long label; the transcript, once `/messages` is.
-    expect(await screen.findByText(/Closed - Mitigation applied/)).toBeInTheDocument();
+    expect(await screen.findByText(/^Case Closed/)).toHaveTextContent(/^Case Closed · Server Short$/);
+    // The header renders once `/ui` is read, with the title; the transcript, once `/messages` is.
+    expect(await screen.findByText(/Closed - Server title/)).toBeInTheDocument();
     expect(await screen.findByText(EXCHANGES[3][1])).toBeInTheDocument();
-    // Only now is the whole panel on screen for the negative check to scan.
-    expect(document.body.textContent).not.toMatch(/Stabilized/);
+    // Only now is the whole panel on screen for the negative check to scan: no client label.
+    expect(document.body.textContent).not.toMatch(/Mitigated|Mitigation applied|Stabilized/);
   });
 });
