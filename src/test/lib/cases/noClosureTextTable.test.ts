@@ -26,7 +26,8 @@
  *   an object literal holding such a literal before its first `}` (a literal
  *   followed by `:` is a key and skipped). A switch branch is text when it
  *   holds one. A CLASS VALUE is one whose every whitespace-separated token is
- *   a utility token: an optional variant prefix (`hover:`, `dark:`, `md:`),
+ *   a utility token: optional variant prefixes (`hover:`, `focus-visible:`,
+ *   `group-hover/item:`, `data-[state=open]:`),
  *   an optional `!` or `-`, then a bare utility in `BARE_UTILITIES` or a
  *   prefix in `UTILITY_PREFIXES` followed by `-` and anything. So a
  *   reason-keyed colour map (`'italic'`, `'text-fm-text-primary font-medium'`,
@@ -56,6 +57,14 @@
  *   regex literal the scanner does not recognise as one (it takes `/` as a
  *   regex after an operator, an opening bracket or a keyword); either can
  *   hide a comment or a read on that line;
+ * - `//` or `/*` inside JSX text, read as a comment (`<p>logs/*.log</p>`
+ *   blanks up to the next `*\/`), which can hide a table after it, or a
+ *   column read on that line;
+ * - a correct class value outside the utility lists, read as text: unlisted
+ *   utilities (`inset-0`, `list-disc`, `flex-1`, `size-4`), interpolated
+ *   tokens (`` `bg-${c}-100` ``) and tone names. They are named here rather
+ *   than listed, because widening the lists would pass labels such as
+ *   `'self-hosted'` and `'top-level'`;
  * - a file outside `src`.
  */
 import { describe, it, expect } from 'vitest';
@@ -177,7 +186,7 @@ const UTILITY_PREFIXES = [
   'z', 'overflow', 'cursor', 'duration', 'ease', 'animate', 'line-clamp', 'col-span', 'grid-cols',
 ];
 const UTILITY_TOKEN = new RegExp(
-  `^(?:[a-z0-9]+:)*[!-]?(?:${BARE_UTILITIES.join('|')}|(?:${UTILITY_PREFIXES.join('|')})-\\S*)$`,
+  `^(?:(?:[a-z0-9-]+(?:\\/[a-z0-9-]+)?|[a-z0-9-]*\\[[^\\]\\s]+\\]):)*[!-]?(?:${BARE_UTILITIES.join('|')}|(?:${UTILITY_PREFIXES.join('|')})-\\S*)$`,
 );
 
 /** A literal body that is text: not a published reason, not a class value, not empty. */
@@ -309,6 +318,15 @@ describe('no Dashboard source maps a closure reason to text (pin 1)', () => {
     ['a hyphen-free class', `const TONE = { ${REASONS[0]}: 'italic', ${REASONS[1]}: 'underline' };`],
     ['a two-token class', `const TONE = { ${REASONS[0]}: 'text-fm-text-primary font-medium', ${REASONS[1]}: 'hover:bg-fm-elevated dark:text-fm-text-tertiary' };`],
     ['a template-literal class', `const TONE = { ${REASONS[0]}: \`text-\${x}\`, ${REASONS[1]}: \`\${base} font-medium\` };`],
+    // P-b: hyphenated, named-group and arbitrary variants.
+    ...[
+      'focus-visible:ring-fm-accent',
+      'disabled:opacity-50 focus-visible:ring-2',
+      'group-hover:text-x',
+      'peer-checked:bg-y',
+      'group-hover/item:text-z',
+      'data-[state=open]:bg-w',
+    ].map((cls): [string, string] => [`a class with the variant ${cls}`, `const TONE = { ${REASONS[0]}: '${cls}', ${REASONS[1]}: '${cls}' };`]),
     // P-c: comments never decide.
     ['an apostrophe in a comment inside an object value', `const TONE = { ${REASONS[0]}: { cls: 'text-fm-success' /* don't */ }, ${REASONS[1]}: { cls: 'italic' } };`],
     ['a label table inside a comment', `/* const T = { ${REASONS[0]}: 'One', ${REASONS[1]}: 'Two' }; */\n// switch (r) { case '${REASONS[0]}': return 'One'; case '${REASONS[1]}': return 'Two'; }`],
