@@ -1,5 +1,5 @@
 import { getCaseMessages, getCaseEvidenceList, getCaseUI } from './api';
-import { closureReasonDisplay } from './closureReason';
+import { closureMeaningFor } from './closureReason';
 import { messageAuthorLabel, transcriptTurnNumbers } from './messageAttribution';
 import { caseTurnCount } from './turnLabel';
 import type {
@@ -7,6 +7,7 @@ import type {
   CaseMessage,
   EvidenceDetails,
   HypothesisSummary,
+  ServedOutcome,
 } from '../../types/cases';
 
 /**
@@ -111,15 +112,16 @@ export function buildCaseMarkdown({
   lines.push('## Resolution');
   lines.push('');
   lines.push(`- **Final state:** ${caseDetail.state}`);
-  if (caseDetail.closure_reason) {
-    // A classification, not prose — see lib/cases/closureReason.ts. Exporting
-    // the raw key put `closed_insufficient_evidence` into the document under a
-    // "Resolution Notes" heading, which is neither its meaning nor its shape.
-    const closure = closureReasonDisplay(caseDetail.closure_reason);
+  // The server's title, then its statement and the reason's published meaning,
+  // as the Issue tab shows them (#2615); no section without a title.
+  const outcome: ServedOutcome | null | undefined = caseDetail.outcome;
+  const closure = outcome?.closure;
+  if (closure?.title) {
+    const sentences = [closure.statement, closureMeaningFor(closure.reason)].filter(Boolean);
     lines.push('');
     lines.push('### Closure Reason');
     lines.push('');
-    lines.push(`**${closure.label}** — ${closure.description}`);
+    lines.push(sentences.length > 0 ? `**${closure.title}** — ${sentences.join(' ')}` : `**${closure.title}**`);
   }
   lines.push('');
 

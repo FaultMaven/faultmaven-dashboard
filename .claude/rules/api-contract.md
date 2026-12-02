@@ -63,7 +63,8 @@ is written) and writes it twice:
 - `src/types/contract-vocabularies.json`, its `vocabularies`. It is the only one
   runtime code imports, so no changelog text reaches the bundle. The Issue tab's
   Closure Reason row and the Markdown export render each `ClosureReason` meaning
-  from it verbatim (`closureReasonDisplay`); the labels stay client copy.
+  from it verbatim (`closureMeaningFor`); the labels are the server's
+  (`CaseDetail.outcome`, contract 16.12.0).
 
 ⚠️ Do **not** generate from a live server (`http://localhost:8090/openapi.json`).
 Generating against whatever build happens to be running is how this repo and the

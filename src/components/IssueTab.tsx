@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { CaseDetail, ProblemVerification } from '../types/cases';
+import type { CaseDetail, ProblemVerification, ServedOutcome } from '../types/cases';
 import { getCaseUI } from '../lib/api';
-import { closureReasonDisplay } from '../lib/cases/closureReason';
+import { closureMeaningFor } from '../lib/cases/closureReason';
 import { problemStatementView } from '../lib/cases/problemStatus';
 import { caseTurnCount } from '../lib/cases/turnLabel';
 import { StaleNote } from './StaleNote';
@@ -97,15 +97,17 @@ export function IssueTab({ caseDetail }: IssueTabProps) {
     : null;
   const milestones = caseDetail.milestones_completed || [];
   const hasRootCause = milestones.includes('root_cause_identified');
-  // Core writes `solution_verified` only on the RESOLVED transition. A case
-  // closed as `resolution_declined` had its fix confirmed as well, and was
-  // closed rather than resolved: its row agrees with the closure row below and
-  // with core's closure report (FaultMaven/faultmaven#2392).
-  const solution = milestones.includes('solution_verified')
-    ? 'Verified'
-    : caseDetail.closure_reason === 'resolution_declined'
-      ? 'Confirmed to work'
-      : null;
+  // Every closure and solution label is the outcome record's, verbatim (#2615).
+  const outcome: ServedOutcome | null | undefined = caseDetail.outcome;
+  const solutionLabel = outcome?.solution_label || null;
+  // Grey when the record shows no verified or confirmed fix: the server's rule
+  // on the record's fields, never the label or the `closure_reason` column.
+  const solutionUnverified =
+    solutionLabel !== null &&
+    !milestones.includes('solution_verified') &&
+    outcome?.closure?.reason !== 'resolution_declined';
+  const closure = outcome?.closure?.title ? outcome.closure : null;
+  const closureMeaning = closureMeaningFor(closure?.reason);
 
   // Only a genuinely resolved case earns success-green. `closed` is terminal
   // but not necessarily resolved (e.g. abandoned/duplicate), and the active
@@ -203,12 +205,14 @@ export function IssueTab({ caseDetail }: IssueTabProps) {
               {hasRootCause ? 'Identified' : 'Not identified'}
             </span>
           </div>
-          <div className="flex gap-2">
-            <span className="text-fm-text-tertiary shrink-0 w-28">Solution:</span>
-            <span className={solution ? 'text-fm-text-primary' : 'text-fm-text-tertiary'}>
-              {solution ?? 'Not verified'}
-            </span>
-          </div>
+          {solutionLabel && (
+            <div className="flex gap-2">
+              <span className="text-fm-text-tertiary shrink-0 w-28">Solution:</span>
+              <span className={solutionUnverified ? 'text-fm-text-tertiary' : 'text-fm-text-primary'}>
+                {solutionLabel}
+              </span>
+            </div>
+          )}
           <div className="flex gap-2">
             <span className="text-fm-text-tertiary shrink-0 w-28">Hypotheses:</span>
             <span className="text-fm-text-primary">
@@ -232,25 +236,17 @@ export function IssueTab({ caseDetail }: IssueTabProps) {
         </div>
       </section>
 
-      {/* Closure Reason — read-only display of the engine-derived
-          classification. Cases are authored/mutated only in the Copilot (D1);
-          the Dashboard views them.
-
-          It was headed "Resolution Notes" and rendered raw, which presented a
-          key like `closed_insufficient_evidence` as if it were a sentence
-          someone wrote — and promised resolution notes on a field that is only
-          ever set for CLOSED cases (RESOLVED carries null). */}
-      {caseDetail.closure_reason && (
+      {/* Closure Reason: the server's title, its closing statement, then the
+          reason's published meaning. Without a title (no outcome record, or a
+          core before 16.12.0) there is no label to show, so no section. */}
+      {closure && (
         <section>
           <h3 className="text-xs font-semibold uppercase tracking-wide text-fm-text-tertiary mb-1">
             Closure Reason
           </h3>
-          <p className="text-sm text-fm-text-primary">
-            {closureReasonDisplay(caseDetail.closure_reason).label}
-          </p>
-          <p className="text-sm text-fm-text-secondary">
-            {closureReasonDisplay(caseDetail.closure_reason).description}
-          </p>
+          <p className="text-sm text-fm-text-primary">{closure.title}</p>
+          {closure.statement && <p className="text-sm text-fm-text-secondary">{closure.statement}</p>}
+          {closureMeaning && <p className="text-sm text-fm-text-secondary">{closureMeaning}</p>}
         </section>
       )}
     </div>
