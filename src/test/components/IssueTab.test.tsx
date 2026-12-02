@@ -81,58 +81,6 @@ describe('IssueTab status colour', () => {
     expect(screen.getByText('Not identified')).toBeInTheDocument();
   });
 
-  it('reads the solution label from solution_verified', () => {
-    render(<IssueTab caseDetail={makeCaseDetail({ milestones_completed: ['solution_verified'] })} />);
-    expect(screen.getByText('Verified')).toHaveClass('text-fm-text-primary');
-    expect(screen.queryByText('Not verified')).not.toBeInTheDocument();
-  });
-
-  it('reads "Confirmed to work" on a resolution_declined case, beside its published meaning', () => {
-    // FaultMaven/faultmaven#2392: core writes `solution_verified` only on a
-    // resolve, so a fix confirmed and then closed rather than resolved read
-    // "Not verified" under a closure row saying the fix was confirmed.
-    render(
-      <IssueTab
-        caseDetail={makeCaseDetail({
-          state: 'closed',
-          resolved_at: null,
-          closed_at: '2024-01-01T02:00:00Z',
-          closure_reason: 'resolution_declined',
-          milestones_completed: ['symptom_verified', 'solution_proposed'],
-        })}
-      />,
-    );
-
-    expect(screen.getByText('Confirmed to work')).toHaveClass('text-fm-text-primary');
-    expect(screen.queryByText('Not verified')).not.toBeInTheDocument();
-    expect(screen.getByText('Fix confirmed')).toBeInTheDocument();
-    expect(screen.getByText(meaningOf('resolution_declined'))).toBeInTheDocument();
-  });
-
-  it('reads "Not verified" on a case closed for any other reason', () => {
-    render(
-      <IssueTab
-        caseDetail={makeCaseDetail({
-          state: 'closed',
-          resolved_at: null,
-          closed_at: '2024-01-01T02:00:00Z',
-          closure_reason: 'mitigation_sufficient',
-        })}
-      />,
-    );
-    expect(screen.getByText('Mitigation applied')).toBeInTheDocument();
-    expect(screen.getByText('Not verified')).toHaveClass('text-fm-text-tertiary');
-    expect(screen.queryByText('Confirmed to work')).not.toBeInTheDocument();
-  });
-
-  it('reads "Not verified" when the solution milestone is absent', () => {
-    // The negative direction of the same label: `solution_accepted` is a
-    // different milestone and must not satisfy it.
-    render(<IssueTab caseDetail={makeCaseDetail({ milestones_completed: ['solution_accepted'] })} />);
-    expect(screen.getByText('Not verified')).toBeInTheDocument();
-    expect(screen.queryByText('Verified')).not.toBeInTheDocument();
-  });
-
   it('survives a response with no milestones array at all', () => {
     // `milestones_completed` is required in the generated contract, but the
     // component carries a `|| []` fallback for it. Exercise that path rather
@@ -144,26 +92,92 @@ describe('IssueTab status colour', () => {
     expect(screen.getByText('No milestones recorded.')).toBeInTheDocument();
   });
 
-  it('renders the closure reason as meaning, not as an enum key', () => {
-    // The Dashboard showed the raw value under a "Resolution Notes" heading —
-    // a classification presented as if it were a sentence someone wrote, on a
-    // field only ever set for CLOSED cases.
-    render(
-      <IssueTab
-        caseDetail={makeCaseDetail({
-          state: 'closed',
-          resolved_at: null,
-          closed_at: '2024-01-01T02:00:00Z',
-          closure_reason: 'closed_rca_infeasible',
-        })}
-      />,
-    );
+});
 
-    expect(screen.getByText('Closure Reason')).toBeInTheDocument();
-    expect(screen.getByText('Root cause unreachable')).toBeInTheDocument();
-    expect(screen.getByText(meaningOf('closed_rca_infeasible'))).toBeInTheDocument();
-    expect(screen.queryByText('closed_rca_infeasible')).not.toBeInTheDocument();
-    expect(screen.queryByText('Resolution Notes')).not.toBeInTheDocument();
+/** A closed case whose outcome record the server serves as `outcome`, with its `closure_reason` column set. */
+function closedCase(outcome: unknown, overrides: Partial<CaseDetail> = {}): CaseDetail {
+  return makeCaseDetail({
+    state: 'closed',
+    resolved_at: null,
+    closed_at: '2024-01-01T02:00:00Z',
+    closure_reason: 'mitigation_sufficient',
+    outcome: outcome as CaseDetail['outcome'],
+    ...overrides,
+  });
+}
+
+/** The Closure Reason section's lines, or null when there is none. */
+function closureSection(): string[] | null {
+  const section = screen.queryByText('Closure Reason')?.closest('section');
+  return section ? Array.from(section.querySelectorAll('p'), (p) => p.textContent ?? '') : null;
+}
+
+/** The Solution row's value, or null when there is none. */
+function solutionRow(): HTMLElement | null {
+  return (screen.queryByText('Solution:')?.nextElementSibling as HTMLElement | null) ?? null;
+}
+
+// #2615: every closure and solution label is a field of the outcome record,
+// rendered verbatim. The strings are synthetic, so only those fields produce them.
+describe('IssueTab renders the outcome record (#2615)', () => {
+  it.each(vocabularies.ClosureReason.map(({ value }) => value))(
+    'shows %s as its title, its statement, then its published meaning',
+    (reason) => {
+      render(
+        <IssueTab
+          caseDetail={closedCase({
+            closure: { reason, label: `label ${reason}`, title: `Title ${reason}`, short_label: `Short ${reason}`, statement: `Statement ${reason}` },
+            solution_label: 'Not verified',
+          })}
+        />,
+      );
+      expect(closureSection()).toEqual([`Title ${reason}`, `Statement ${reason}`, meaningOf(reason as ClosureReason)]);
+    },
+  );
+
+  it('shows the title and the meaning alone when the record has no statement', () => {
+    const closure = { reason: 'closed_rca_infeasible', label: 'l', title: 'Server title', short_label: 's', statement: null };
+    render(<IssueTab caseDetail={closedCase({ closure, solution_label: 'Not verified' })} />);
+    expect(closureSection()).toEqual(['Server title', meaningOf('closed_rca_infeasible')]);
+  });
+
+  it('shows the title and the statement for a reason this build does not know', () => {
+    const closure = { reason: 'closed_by_a_newer_core', label: 'l', title: 'Newer title', short_label: 's', statement: 'Newer statement' };
+    render(<IssueTab caseDetail={closedCase({ closure, solution_label: 'Not verified' })} />);
+    expect(closureSection()).toEqual(['Newer title', 'Newer statement']);
+  });
+
+  it('shows the solution label verbatim', () => {
+    render(<IssueTab caseDetail={makeCaseDetail({ outcome: { closure: null, solution_label: 'Server solution label' } })} />);
+    expect(solutionRow()).toHaveTextContent(/^Server solution label$/);
+  });
+
+  it('greys the solution row exactly when the record shows no verified or confirmed fix', () => {
+    // The ruling on #3213: the server's rule on the record's fields, never the
+    // label (synthetic here) or the `closure_reason` column (set on every case).
+    const declined = { reason: 'resolution_declined', label: 'l', title: 't', short_label: 's', statement: null };
+    const other = { reason: 'mitigation_sufficient', label: 'l', title: 't', short_label: 's', statement: null };
+    const cases = [
+      [closedCase({ closure: null, solution_label: 'label A' }, { milestones_completed: ['solution_verified'], closure_reason: 'resolution_declined' }), 'text-fm-text-primary'],
+      [closedCase({ closure: declined, solution_label: 'label B' }, { closure_reason: 'mitigation_sufficient' }), 'text-fm-text-primary'],
+      [closedCase({ closure: other, solution_label: 'label C' }, { closure_reason: 'resolution_declined' }), 'text-fm-text-tertiary'],
+    ] as const;
+    for (const [caseDetail, colour] of cases) {
+      const { unmount } = render(<IssueTab caseDetail={caseDetail} />);
+      expect(solutionRow()).toHaveClass(colour);
+      unmount();
+    }
+  });
+
+  it.each([
+    ['no outcome record', null, false],
+    ['a core from 16.8.0 to 16.11.0 (a closure with no title, no solution label)', { closure: { reason: 'mitigation_sufficient', label: 'l' } }, false],
+    ['a record folded open (no closure)', { closure: null, solution_label: 'Not verified' }, true],
+  ])('shows no closure label for %s, though the column is set', (_shape, outcome, solutionShown) => {
+    const { container } = render(<IssueTab caseDetail={closedCase(outcome)} />);
+    expect(closureSection()).toBeNull();
+    expect(solutionRow() !== null).toBe(solutionShown);
+    expect(container.textContent).not.toMatch(/undefined|Mitigation applied/);
   });
 });
 

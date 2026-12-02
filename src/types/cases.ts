@@ -72,8 +72,20 @@ export type CaseListResponse = Omit<components['schemas']['CaseListResponse'], '
 
 export type InvestigationStage = components['schemas']['InvestigationStage'];
 
-/** Why a CLOSED case ended. Keys `CLOSURE_REASON_DISPLAY` (lib/cases/closureReason.ts). */
+/** Why a CLOSED case ended: a key to branch on, never text (labels are `CaseDetail.outcome`'s). */
 export type ClosureReason = components['schemas']['ClosureReason'];
+
+type ClosureView = components['schemas']['CaseClosureView'];
+
+/**
+ * `CaseDetail.outcome` as every core serving it does: a core from 16.8.0 to
+ * 16.11.0 sends no `title`, `short_label` or `solution_label`, though the
+ * generated type requires `title`. Read through this type, a surface tests each.
+ */
+export type ServedOutcome = {
+  closure?: (Omit<ClosureView, 'title' | 'short_label'> & Partial<Pick<ClosureView, 'title' | 'short_label'>>) | null;
+  solution_label?: string | null;
+};
 
 // ==================== Operator "All Cases" list (ADR-012 D9) ====================
 

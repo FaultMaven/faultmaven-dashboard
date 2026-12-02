@@ -212,3 +212,22 @@ describe('CaseTable — its props', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(6);
   });
 });
+
+describe('CaseTable — a closed case', () => {
+  it('reads exactly "Closed", with no closure label (#2615 pin 3)', () => {
+    // A list row carries no outcome record, so the state is all it can say.
+    const closed: CaseSummary = {
+      ...sampleCase,
+      state: 'closed',
+      is_terminal: true,
+      closed_at: '2026-09-20T12:00:00Z',
+      closure_reason: 'mitigation_sufficient',
+    };
+    render(
+      <MemoryRouter>
+        <CaseTable cases={[closed]} loading={false} dateColumn={LAST_ACTIVITY_COLUMN} />
+      </MemoryRouter>,
+    );
+    expect(cellUnderHeader('State').textContent).toBe('Closed');
+  });
+});

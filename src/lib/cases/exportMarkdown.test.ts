@@ -26,6 +26,17 @@ const caseDetail = {
   resolved_at: null,
   closed_at: '2026-07-01T01:00:00Z',
   closure_reason: 'closed_insufficient_evidence',
+  // The server's record; its strings are synthetic, so only these fields produce them.
+  outcome: {
+    closure: {
+      reason: 'closed_insufficient_evidence',
+      label: 'Server label',
+      title: 'Server title',
+      short_label: 'Server Short',
+      statement: 'Server statement.',
+    },
+    solution_label: 'Verified',
+  },
   current_turn: 4,
   milestones_completed: ['root_cause_identified', 'solution_verified'],
   pending_milestones: [],
@@ -56,6 +67,26 @@ const hypotheses = [
   { hypothesis_id: 'h1', text: 'Pool exhausted', state: 'validated', likelihood: 0.9, evidence_count: 1 },
 ] as unknown as HypothesisSummary[];
 
+function meaningOf(reason: string): string {
+  const entry = vocabularies.ClosureReason.find(({ value }) => value === reason);
+  if (!entry) throw new Error(`the vendored contract publishes no meaning for ${reason}`);
+  return entry.meaning;
+}
+
+/** The export's Closure Reason line for `caseDetail` with `outcome`, or null with no section. */
+function closureLine(outcome: unknown): string | null {
+  const md = buildCaseMarkdown({
+    caseDetail: { ...caseDetail, outcome } as unknown as CaseDetail,
+    messages: [],
+    evidence: [],
+    hypotheses: [],
+  });
+  expect(md).not.toContain('undefined');
+  const lines = md.split('\n');
+  const at = lines.indexOf('### Closure Reason');
+  return at === -1 ? null : lines[at + 2];
+}
+
 describe('buildCaseMarkdown', () => {
   it('assembles a self-contained record with every section', () => {
     const md = buildCaseMarkdown({ caseDetail, messages, evidence, hypotheses });
@@ -72,14 +103,10 @@ describe('buildCaseMarkdown', () => {
     expect(md).toContain('ERROR: connection pool exhausted');
     expect(md).toContain('_Source: db.log · turn 2_');
     expect(md).toContain('## Resolution');
-    // The exported document carries the MEANING, not the enum key: the one the
-    // contract publishes, verbatim (FaultMaven/faultmaven#2411).
-    const meaning = vocabularies.ClosureReason.find(
-      ({ value }) => value === 'closed_insufficient_evidence',
-    )?.meaning;
-    expect(meaning).toBeTruthy();
+    // The server's title and statement, then the meaning the contract
+    // publishes, verbatim (#2615, FaultMaven/faultmaven#2411); never the key.
     expect(md).toContain('### Closure Reason');
-    expect(md).toContain(`**Insufficient evidence** — ${meaning}`);
+    expect(md).toContain(`**Server title** — Server statement. ${meaningOf('closed_insufficient_evidence')}`);
     expect(md).not.toContain('closed_insufficient_evidence');
     expect(md).toContain('## Transcript');
     expect(md).toContain('#### You · Turn 1');
@@ -122,7 +149,7 @@ describe('buildCaseMarkdown', () => {
     const bare = {
       ...caseDetail,
       description: '',
-      closure_reason: null,
+      outcome: null,
       milestones_completed: [],
     } as unknown as CaseDetail;
 
@@ -134,5 +161,42 @@ describe('buildCaseMarkdown', () => {
     expect(md).not.toContain('## Evidence');
     expect(md).not.toContain('## Transcript');
     expect(md).not.toContain('### Closure Reason');
+  });
+});
+
+// #2615: the export writes the outcome record's fields, as the Issue tab shows them.
+describe('buildCaseMarkdown closure reason', () => {
+  const closure = (reason: string, statement: string | null) => ({
+    reason, label: `label ${reason}`, title: `Title ${reason}`, short_label: `Short ${reason}`, statement,
+  });
+
+  it.each(vocabularies.ClosureReason.map(({ value }) => value))(
+    'writes %s as its title, then its statement and published meaning',
+    (reason) => {
+      expect(closureLine({ closure: closure(reason, `Statement ${reason}.`), solution_label: 'x' })).toBe(
+        `**Title ${reason}** — Statement ${reason}. ${meaningOf(reason)}`,
+      );
+    },
+  );
+
+  it('writes the title and the meaning when the record has no statement', () => {
+    expect(closureLine({ closure: closure('solution_deferred', null) })).toBe(
+      `**Title solution_deferred** — ${meaningOf('solution_deferred')}`,
+    );
+  });
+
+  it('writes the title, and the statement when present, for a reason this build does not know', () => {
+    expect(closureLine({ closure: closure('closed_by_a_newer_core', 'Newer statement.') })).toBe(
+      '**Title closed_by_a_newer_core** — Newer statement.',
+    );
+    expect(closureLine({ closure: closure('closed_by_a_newer_core', null) })).toBe('**Title closed_by_a_newer_core**');
+  });
+
+  it.each([
+    ['no outcome record', null],
+    ['a record folded open (no closure)', { closure: null, solution_label: 'Not verified' }],
+    ['a core from 16.8.0 to 16.11.0 (a closure with no title)', { closure: { reason: 'mitigation_sufficient', label: 'l' } }],
+  ])('writes no section for %s, though the column is set', (_shape, outcome) => {
+    expect(closureLine(outcome)).toBeNull();
   });
 });
