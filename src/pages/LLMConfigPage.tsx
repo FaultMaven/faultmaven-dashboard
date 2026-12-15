@@ -8,6 +8,19 @@ import { getLLMConfig, getEnvConfigStatus, updateLLMConfig } from '../lib/api';
 import { logoutAuth } from '../lib/api';
 import type { LLMConfig, EnvConfigStatus, ProviderName } from '../types/llm';
 
+/**
+ * The config with `primary_provider` set to the chat provider the server
+ * reports in `role_routing`. `primary_provider` itself is the fallback
+ * chain's head, which can differ, while a Save sends it back as the chat
+ * provider and a model is saved for the chat provider only (core 17.0.0).
+ */
+function withChatProvider(cfg: LLMConfig): LLMConfig {
+  const chat = cfg.role_routing?.find((route) => route.role === 'chat')?.provider;
+  return chat && chat in cfg.providers
+    ? { ...cfg, primary_provider: chat as ProviderName }
+    : cfg;
+}
+
 export default function LLMConfigPage() {
   const { clearAuthState } = useAuth();
   const [config, setConfig] = useState<LLMConfig | null>(null);
@@ -39,8 +52,9 @@ export default function LLMConfigPage() {
       getLLMConfig(),
       getEnvConfigStatus(),
     ]);
-    setConfig(cfgResult.status === 'fulfilled' ? cfgResult.value : null);
-    setChatProvider(cfgResult.status === 'fulfilled' ? cfgResult.value.primary_provider : null);
+    const loaded = cfgResult.status === 'fulfilled' ? withChatProvider(cfgResult.value) : null;
+    setConfig(loaded);
+    setChatProvider(loaded?.primary_provider ?? null);
     setEnvStatus(envResult.status === 'fulfilled' ? envResult.value : null);
     if (cfgResult.status === 'rejected') {
       const reason = cfgResult.reason;
@@ -71,6 +85,7 @@ export default function LLMConfigPage() {
         primary_provider: config.primary_provider,
         fallback_chain: config.fallback_chain,
       });
+      setChatProvider(config.primary_provider);
       setSaved(true);
       clearTimeout(savedTimerRef.current);
       savedTimerRef.current = setTimeout(() => setSaved(false), 2000);

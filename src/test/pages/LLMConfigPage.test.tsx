@@ -28,10 +28,11 @@ vi.mock('../../components/ProviderCard', () => ({
 vi.mock('../../components/FeatureStatusPanel', () => ({ FeatureStatusPanel: () => <div /> }));
 vi.mock('../../components/EnvConfigStatusPanel', () => ({ EnvConfigStatusPanel: () => <div /> }));
 
-import { getLLMConfig, getEnvConfigStatus } from '../../lib/api';
+import { getLLMConfig, getEnvConfigStatus, updateLLMConfig } from '../../lib/api';
 
 const mockGetConfig = getLLMConfig as ReturnType<typeof vi.fn>;
 const mockGetEnv = getEnvConfigStatus as ReturnType<typeof vi.fn>;
+const mockUpdate = updateLLMConfig as ReturnType<typeof vi.fn>;
 
 const config: LLMConfig = {
   primary_provider: 'anthropic',
@@ -117,5 +118,38 @@ describe('LLMConfigPage model cards', () => {
     await waitFor(() => expect(screen.getAllByTestId('provider-card')).toHaveLength(2));
     expect(card('anthropic').dataset.source).toBe('env-default');
     expect(card('openai').dataset.source).toBe('admin-override');
+  });
+
+  it('takes the chat provider from role_routing, not the fallback chain\'s head', async () => {
+    mockGetEnv.mockResolvedValue(envStatus);
+    mockGetConfig.mockResolvedValue({
+      ...twoProviders({ chat_model: 'env-default' }),
+      role_routing: [{ role: 'chat', provider: 'openai' }],
+    });
+
+    render(<LLMConfigPage />);
+
+    await waitFor(() => expect(screen.getAllByTestId('provider-card')).toHaveLength(2));
+    expect(card('openai').dataset.editable).toBe('true');
+    expect(card('openai').dataset.source).toBe('env-default');
+    expect(card('anthropic').dataset.editable).toBe('false');
+  });
+
+  it('moves model editing with a saved switch, not an unsaved selection', async () => {
+    mockGetEnv.mockResolvedValue(envStatus);
+    mockGetConfig.mockResolvedValue({ ...twoProviders({}), config_readonly: false });
+    mockUpdate.mockResolvedValue({});
+
+    render(<LLMConfigPage />);
+
+    await waitFor(() => expect(screen.getAllByTestId('provider-card')).toHaveLength(2));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'openai' } });
+    expect(card('anthropic').dataset.editable).toBe('true');
+    expect(card('openai').dataset.editable).toBe('false');
+
+    mockGetConfig.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(card('openai').dataset.editable).toBe('true'));
+    expect(card('anthropic').dataset.editable).toBe('false');
   });
 });
