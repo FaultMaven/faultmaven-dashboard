@@ -8,6 +8,12 @@ interface ProviderCardProps {
   onUpdated: () => void;
   /** Provenance of this provider's model setting: 'admin-override' | 'env-default'. */
   modelSource?: string;
+  /**
+   * Whether this card's model can be set here. Since core 17.0.0 a model is
+   * saved for the chat provider only (other roles' models are set by their
+   * own variables), and a save for any other provider is refused.
+   */
+  modelEditable: boolean;
 }
 
 const STATE_BADGE: Record<string, { label: string; className: string }> = {
@@ -16,7 +22,13 @@ const STATE_BADGE: Record<string, { label: string; className: string }> = {
   not_configured: { label: 'Not configured', className: 'bg-fm-surface-alt text-fm-text-tertiary border-fm-border' },
 };
 
-export function ProviderCard({ provider, readonly, onUpdated, modelSource }: ProviderCardProps) {
+export function ProviderCard({
+  provider,
+  readonly,
+  onUpdated,
+  modelSource,
+  modelEditable,
+}: ProviderCardProps) {
   const [showKeyForm, setShowKeyForm] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [saving, setSaving] = useState(false);
@@ -205,7 +217,7 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
       {/* Model row */}
       <div className="mt-3 flex items-center gap-2 relative">
         <span className="text-xs text-fm-text-tertiary flex-shrink-0">Model:</span>
-        {readonly ? (
+        {readonly || !modelEditable ? (
           <span className="text-xs text-fm-text-secondary">
             {provider.selected_model ?? 'Default'}
           </span>

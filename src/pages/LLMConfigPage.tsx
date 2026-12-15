@@ -17,6 +17,9 @@ export default function LLMConfigPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // The chat provider as last loaded, not as the unsaved selector shows it:
+  // its card is the one whose model a save sets (core 17.0.0).
+  const [chatProvider, setChatProvider] = useState<string | null>(null);
 
   const handleLogout = async () => {
     await logoutAuth();
@@ -37,6 +40,7 @@ export default function LLMConfigPage() {
       getEnvConfigStatus(),
     ]);
     setConfig(cfgResult.status === 'fulfilled' ? cfgResult.value : null);
+    setChatProvider(cfgResult.status === 'fulfilled' ? cfgResult.value.primary_provider : null);
     setEnvStatus(envResult.status === 'fulfilled' ? envResult.value : null);
     if (cfgResult.status === 'rejected') {
       const reason = cfgResult.reason;
@@ -197,7 +201,14 @@ export default function LLMConfigPage() {
                     provider={provider}
                     readonly={readonly}
                     onUpdated={loadConfig}
-                    modelSource={config.config_sources?.[`${provider.name}_model`]}
+                    modelEditable={provider.name === chatProvider}
+                    // Core 17.0.0 reports the chat model as `chat_model`; an
+                    // older core, every provider's as `<name>_model`.
+                    modelSource={
+                      (provider.name === chatProvider
+                        ? config.config_sources?.chat_model
+                        : undefined) ?? config.config_sources?.[`${provider.name}_model`]
+                    }
                   />
                 ))}
               </div>

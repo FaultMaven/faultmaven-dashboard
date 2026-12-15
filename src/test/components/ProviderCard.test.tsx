@@ -26,21 +26,36 @@ const provider: LLMProvider = {
 describe('ProviderCard model-source badge', () => {
   it('shows "admin override" when the model was set via the dashboard', () => {
     render(
-      <ProviderCard provider={provider} readonly onUpdated={() => {}} modelSource="admin-override" />,
+      <ProviderCard provider={provider} readonly onUpdated={() => {}} modelEditable modelSource="admin-override" />,
     );
     expect(screen.getByText('admin override')).toBeInTheDocument();
   });
 
   it('shows "from .env" for an env-default model', () => {
     render(
-      <ProviderCard provider={provider} readonly onUpdated={() => {}} modelSource="env-default" />,
+      <ProviderCard provider={provider} readonly onUpdated={() => {}} modelEditable modelSource="env-default" />,
     );
     expect(screen.getByText('from .env')).toBeInTheDocument();
   });
 
   it('shows no source badge when provenance is absent (older backend)', () => {
-    render(<ProviderCard provider={provider} readonly onUpdated={() => {}} />);
+    render(<ProviderCard provider={provider} readonly onUpdated={() => {}} modelEditable />);
     expect(screen.queryByText('admin override')).not.toBeInTheDocument();
     expect(screen.queryByText('from .env')).not.toBeInTheDocument();
+  });
+});
+
+describe('ProviderCard model input', () => {
+  it('offers the model input on the chat provider\'s card', () => {
+    render(<ProviderCard provider={provider} readonly={false} onUpdated={() => {}} modelEditable />);
+    expect(screen.getByPlaceholderText('Enter model name')).toBeInTheDocument();
+  });
+
+  it('shows the model read-only on any other card: a save there is refused', () => {
+    render(
+      <ProviderCard provider={provider} readonly={false} onUpdated={() => {}} modelEditable={false} />,
+    );
+    expect(screen.queryByPlaceholderText('Enter model name')).not.toBeInTheDocument();
+    expect(screen.getByText('claude-3-5-sonnet')).toBeInTheDocument();
   });
 });

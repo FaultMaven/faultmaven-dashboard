@@ -15,7 +15,16 @@ vi.mock('../../context/AuthContext', () => ({
 }));
 
 vi.mock('../../components/PageHeader', () => ({ PageHeader: () => <div /> }));
-vi.mock('../../components/ProviderCard', () => ({ ProviderCard: () => <div data-testid="provider-card" /> }));
+vi.mock('../../components/ProviderCard', () => ({
+  ProviderCard: (props: { provider: { name: string }; modelSource?: string; modelEditable: boolean }) => (
+    <div
+      data-testid="provider-card"
+      data-name={props.provider.name}
+      data-source={props.modelSource ?? ''}
+      data-editable={String(props.modelEditable)}
+    />
+  ),
+}));
 vi.mock('../../components/FeatureStatusPanel', () => ({ FeatureStatusPanel: () => <div /> }));
 vi.mock('../../components/EnvConfigStatusPanel', () => ({ EnvConfigStatusPanel: () => <div /> }));
 
@@ -65,5 +74,48 @@ describe('LLMConfigPage error surfacing', () => {
     await waitFor(() => expect(screen.getByTestId('provider-card')).toBeInTheDocument());
     expect(screen.queryByText('env down')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+});
+
+describe('LLMConfigPage model cards', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const twoProviders = (config_sources: Record<string, string>) =>
+    ({
+      ...config,
+      providers: {
+        anthropic: { name: 'anthropic', display_name: 'Anthropic' },
+        openai: { name: 'openai', display_name: 'OpenAI' },
+      },
+      config_sources,
+    }) as unknown as LLMConfig;
+
+  const card = (name: string) =>
+    screen.getAllByTestId('provider-card').find((el) => el.dataset.name === name)!;
+
+  it('reads the chat model\'s source for the chat provider\'s card, and edits only that one', async () => {
+    mockGetEnv.mockResolvedValue(envStatus);
+    mockGetConfig.mockResolvedValue(twoProviders({ chat_model: 'admin-override' }));
+
+    render(<LLMConfigPage />);
+
+    await waitFor(() => expect(screen.getAllByTestId('provider-card')).toHaveLength(2));
+    expect(card('anthropic').dataset.source).toBe('admin-override');
+    expect(card('anthropic').dataset.editable).toBe('true');
+    expect(card('openai').dataset.source).toBe('');
+    expect(card('openai').dataset.editable).toBe('false');
+  });
+
+  it('reads a per-provider source from a core older than 17.0.0', async () => {
+    mockGetEnv.mockResolvedValue(envStatus);
+    mockGetConfig.mockResolvedValue(
+      twoProviders({ anthropic_model: 'env-default', openai_model: 'admin-override' }),
+    );
+
+    render(<LLMConfigPage />);
+
+    await waitFor(() => expect(screen.getAllByTestId('provider-card')).toHaveLength(2));
+    expect(card('anthropic').dataset.source).toBe('env-default');
+    expect(card('openai').dataset.source).toBe('admin-override');
   });
 });
