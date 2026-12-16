@@ -25,6 +25,36 @@ function followedRole(route: LLMRoleRouting): LLMRole {
   return route.provider_key === 'STRUCTURED_OUTPUT_PROVIDER' ? 'structured_output' : 'chat';
 }
 
+/**
+ * The (provider, model) a role runs with this pair stored, in core's order
+ * (`resolve_role`): chat runs its model, else its provider's default; a chain
+ * role with neither set takes its parent's route whole; another role runs its
+ * own model, else its provider's role default (not for chain roles), else
+ * chat's model on chat's provider, else that provider's default. A blank
+ * provider is chat's. Reads the other roles as the server last reported them.
+ */
+function resolvePair(
+  role: LLMRole,
+  provider: string,
+  model: string,
+  routes: LLMRoleRouting[],
+  providers: Record<string, LLMProvider>,
+): { provider: string; model: string } {
+  if (role === 'chat') return { provider, model: model || providers[provider]?.default_model || '' };
+  const chat = routes.find((r) => r.role === 'chat');
+  const parent = CHAIN_PARENT[role];
+  if (parent && provider === '' && model === '') {
+    const whole = routes.find((r) => r.role === parent);
+    if (whole) return { provider: whole.provider, model: whole.model };
+  }
+  const used = provider || chat?.provider || '';
+  if (model) return { provider: used, model };
+  const roleDefault = parent ? undefined : providers[used]?.role_defaults?.[role];
+  if (roleDefault) return { provider: used, model: roleDefault };
+  if (used === chat?.provider) return { provider: used, model: chat.model };
+  return { provider: used, model: providers[used]?.default_model ?? '' };
+}
+
 /** The `.env` variables a role's pair is set by: `<ROLE>_PROVIDER`, `<ROLE>_MODEL`. */
 function roleVariables(role: LLMRole): [string, string] {
   const upper = role.toUpperCase();
@@ -118,25 +148,13 @@ function RoleRow({ route, providers, routes, sources, readonly, onChange }: Role
     }
   }, [route]);
 
-  // What '' (inherit) resolves to, as core's resolve_role does: a chain role
-  // with no model either takes its parent's route whole, otherwise chat's
-  // provider.
-  const parent = CHAIN_PARENT[role];
-  const wholeParent = parent && model === '' ? routes.find((r) => r.role === parent) : undefined;
-  const inherited = wholeParent ?? chat;
-  const inheritedLabel = wholeParent ? ROLE_LABELS[wholeParent.role].toLowerCase() : 'chat';
-  const effectiveProvider = provider || (inherited?.provider ?? '');
-  const detail = providers[effectiveProvider];
+  // The model control and its list follow the provider select only, never
+  // the model being typed (that would swap the control under the cursor): a
+  // model set without a provider runs on chat's provider.
+  const listProvider = provider || chat?.provider || '';
+  const detail = providers[listProvider];
   const choices = detail?.available_models ?? [];
-  // The model a blank model runs, in core's order: the parent's whole route;
-  // a non-chain role's role default; chat's model on chat's provider; the
-  // provider's default.
-  const defaultModel =
-    (provider === '' && wholeParent ? wholeParent.model : null) ||
-    (!parent ? detail?.role_defaults?.[role] : null) ||
-    (effectiveProvider === chat?.provider ? chat?.model : null) ||
-    detail?.default_model ||
-    null;
+  const runs = resolvePair(role, provider, model, routes, providers);
 
   const startEdit = () => {
     setProvider(initialProvider);
@@ -193,11 +211,7 @@ function RoleRow({ route, providers, routes, sources, readonly, onChange }: Role
             onChange={(e) => onProviderChange(e.target.value)}
             className={selectClass}
           >
-            {role !== 'chat' && (
-              <option value="">
-                Follow {inheritedLabel} ({providers[inherited?.provider ?? '']?.display_name ?? inherited?.provider})
-              </option>
-            )}
+            {role !== 'chat' && <option value="">Not set (inherit)</option>}
             {Object.values(providers).map((p) => (
               <option key={p.name} value={p.name}>
                 {p.display_name}
@@ -213,7 +227,7 @@ function RoleRow({ route, providers, routes, sources, readonly, onChange }: Role
                 list={`models-${role}`}
                 value={model}
                 onChange={(e) => setModel(e.target.value.trim())}
-                placeholder={defaultModel ? `Default: ${defaultModel}` : 'Model name'}
+                placeholder="Default"
                 className={selectClass}
               />
               <datalist id={`models-${role}`}>
@@ -229,7 +243,7 @@ function RoleRow({ route, providers, routes, sources, readonly, onChange }: Role
               onChange={(e) => setModel(e.target.value)}
               className={selectClass}
             >
-              <option value="">Default{defaultModel ? ` (${defaultModel})` : ''}</option>
+              <option value="">Default</option>
               {model !== '' && !choices.includes(model) && (
                 <option value={model}>{model} (not in the model list)</option>
               )}
@@ -240,6 +254,9 @@ function RoleRow({ route, providers, routes, sources, readonly, onChange }: Role
               ))}
             </select>
           )}
+          <p className="mt-1 text-xs text-fm-text-tertiary">
+            Runs: {providers[runs.provider]?.display_name ?? runs.provider} / {runs.model || 'no model'}
+          </p>
           {error && <p className="mt-1 text-xs text-fm-critical">{error}</p>}
         </td>
         <td className="py-2 pr-3" />

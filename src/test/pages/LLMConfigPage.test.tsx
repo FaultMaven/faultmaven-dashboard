@@ -284,29 +284,47 @@ describe('LLMConfigPage roles that inherit', () => {
       ],
     } as Partial<LLMConfig>);
 
-  it('names the role a chained row follows, and offers its route', async () => {
+  it('names the role a chained row follows, and shows the route it runs', async () => {
     await renderPage(chained());
 
     expect(within(row('Deep analysis')).getByText('follows structured output')).toBeInTheDocument();
     fireEvent.click(within(row('Deep analysis')).getByRole('button', { name: 'Edit' }));
 
-    const provider = screen.getByLabelText('Deep analysis provider') as HTMLSelectElement;
-    expect(provider.value).toBe('');
-    expect(within(provider).getByText('Follow structured output (Azure)')).toBeInTheDocument();
-    // Azure's open catalogue: free text, not gemini's list.
-    expect((screen.getByLabelText('Deep analysis model') as HTMLInputElement).tagName).toBe('INPUT');
+    expect((screen.getByLabelText('Deep analysis provider') as HTMLSelectElement).value).toBe('');
+    // Nothing set: structured output's route whole.
+    expect(screen.getByText('Runs: Azure / my-deployment')).toBeInTheDocument();
   });
 
-  it("labels a blank model with what the role would run: chat's model on chat's provider", async () => {
+  it('keeps the model control while a model is chosen, and says it moves to chat\'s provider', async () => {
+    await renderPage(chained());
+
+    fireEvent.click(within(row('Deep analysis')).getByRole('button', { name: 'Edit' }));
+    const control = screen.getByLabelText('Deep analysis model');
+    fireEvent.change(control, { target: { value: 'gemini-3.8-flash' } });
+
+    // The same element: the control the user stands on is not swapped.
+    expect(screen.getByLabelText('Deep analysis model')).toBe(control);
+    // A model without a provider runs on chat's provider (core resolve_role).
+    expect(screen.getByText('Runs: Google Gemini / gemini-3.8-flash')).toBeInTheDocument();
+  });
+
+  it("shows what a blank model runs: chat's model on chat's provider", async () => {
     await renderPage(chained());
 
     fireEvent.click(within(row('Knowledge')).getByRole('button', { name: 'Edit' }));
-    fireEvent.change(screen.getByLabelText('Knowledge model'), { target: { value: '' } });
 
     // Not gemini's spec default (gemini-3.8-flash): chat runs gemini-3.5-flash-lite.
-    expect(
-      within(screen.getByLabelText('Knowledge model')).getByRole('option', { name: 'Default (gemini-3.5-flash-lite)' }),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Runs: Google Gemini / gemini-3.5-flash-lite')).toBeInTheDocument();
+  });
+
+  it("shows chat's blank model as its provider's default, not chat's own model", async () => {
+    await renderPage(chained());
+
+    fireEvent.click(within(row('Chat')).getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('Runs: Google Gemini / gemini-3.5-flash-lite')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Chat model'), { target: { value: '' } });
+
+    expect(screen.getByText('Runs: Google Gemini / gemini-3.8-flash')).toBeInTheDocument();
   });
 
   it('closes an open editor when a reload replaces its row', async () => {
