@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LLMConfigUpdate, LLMProvider, LLMRole, LLMRoleRouting } from '../types/llm';
 
 const ROLE_LABELS: Record<LLMRole, string> = {
@@ -9,6 +9,21 @@ const ROLE_LABELS: Record<LLMRole, string> = {
   da: 'Deep analysis',
   structured_output: 'Structured output',
 };
+
+/**
+ * Roles that, with neither their provider nor their model set, take another
+ * role's route whole (core `resolve_role`): structured output takes chat's,
+ * deep analysis takes structured output's.
+ */
+const CHAIN_PARENT: Partial<Record<LLMRole, LLMRole>> = {
+  structured_output: 'chat',
+  da: 'structured_output',
+};
+
+/** The role an inherited row follows, from the variable that decided it. */
+function followedRole(route: LLMRoleRouting): LLMRole {
+  return route.provider_key === 'STRUCTURED_OUTPUT_PROVIDER' ? 'structured_output' : 'chat';
+}
 
 /** The `.env` variables a role's pair is set by: `<ROLE>_PROVIDER`, `<ROLE>_MODEL`. */
 function roleVariables(role: LLMRole): [string, string] {
@@ -27,7 +42,6 @@ interface RoleRoutingTableProps {
 }
 
 export function RoleRoutingTable({ routes, providers, sources, readonly, onChange }: RoleRoutingTableProps) {
-  const chatProvider = routes.find((r) => r.role === 'chat')?.provider ?? '';
   return (
     <div className="bg-fm-surface border border-fm-border rounded-fm-card p-6 mb-6">
       <h3 className="text-base font-semibold text-fm-text-primary mb-1">Roles</h3>
@@ -52,7 +66,7 @@ export function RoleRoutingTable({ routes, providers, sources, readonly, onChang
               key={route.role}
               route={route}
               providers={providers}
-              chatProvider={chatProvider}
+              routes={routes}
               sources={sources}
               readonly={readonly}
               onChange={onChange}
@@ -67,36 +81,66 @@ export function RoleRoutingTable({ routes, providers, sources, readonly, onChang
 interface RoleRowProps {
   route: LLMRoleRouting;
   providers: Record<string, LLMProvider>;
-  chatProvider: string;
+  routes: LLMRoleRouting[];
   sources: Record<string, string>;
   readonly: boolean;
   onChange: (update: LLMConfigUpdate) => Promise<void>;
 }
 
-function RoleRow({ route, providers, chatProvider, sources, readonly, onChange }: RoleRowProps) {
+function RoleRow({ route, providers, routes, sources, readonly, onChange }: RoleRowProps) {
   const { role } = route;
   const providerKey = `${role}_provider`;
   const modelKey = `${role}_model`;
   const stored = [providerKey, modelKey].filter((k) => sources[k] === 'admin-override');
   // Never true for chat: the server reports the anchor's source, not 'inherited'.
   const follows = route.provider_source === 'inherited';
-  // The provider select's value: '' is "follow chat" (never offered for chat).
+  // The provider select's value: '' is "inherit" (never offered for chat).
   const initialProvider = follows ? '' : route.provider;
+  // The model select's value: the role's own model, '' when none decides it
+  // (an inherited or default model is not this role's setting).
+  const initialModel = route.model_key === `${role.toUpperCase()}_MODEL` ? route.model : '';
+  const chat = routes.find((r) => r.role === 'chat');
 
   const [editing, setEditing] = useState(false);
   const [provider, setProvider] = useState(initialProvider);
-  const [model, setModel] = useState(route.model);
+  const [model, setModel] = useState(initialModel);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const effectiveProvider = provider || chatProvider;
+  // A reload (this row's save or another's) replaces the route: an editor
+  // left open would compare stale values with it, so it closes. Only on a
+  // change: on mount the effect can land after a first click on Edit.
+  const shown = useRef(route);
+  useEffect(() => {
+    if (shown.current !== route) {
+      shown.current = route;
+      setEditing(false);
+    }
+  }, [route]);
+
+  // What '' (inherit) resolves to, as core's resolve_role does: a chain role
+  // with no model either takes its parent's route whole, otherwise chat's
+  // provider.
+  const parent = CHAIN_PARENT[role];
+  const wholeParent = parent && model === '' ? routes.find((r) => r.role === parent) : undefined;
+  const inherited = wholeParent ?? chat;
+  const inheritedLabel = wholeParent ? ROLE_LABELS[wholeParent.role].toLowerCase() : 'chat';
+  const effectiveProvider = provider || (inherited?.provider ?? '');
   const detail = providers[effectiveProvider];
   const choices = detail?.available_models ?? [];
-  const defaultModel = detail?.role_defaults?.[role] ?? detail?.default_model ?? null;
+  // The model a blank model runs, in core's order: the parent's whole route;
+  // a non-chain role's role default; chat's model on chat's provider; the
+  // provider's default.
+  const defaultModel =
+    (provider === '' && wholeParent ? wholeParent.model : null) ||
+    (!parent ? detail?.role_defaults?.[role] : null) ||
+    (effectiveProvider === chat?.provider ? chat?.model : null) ||
+    detail?.default_model ||
+    null;
 
   const startEdit = () => {
     setProvider(initialProvider);
-    setModel(route.model);
+    setModel(initialModel);
     setError(null);
     setEditing(true);
   };
@@ -120,7 +164,7 @@ function RoleRow({ route, providers, chatProvider, sources, readonly, onChange }
     // without, so sending it explicitly says the same thing out loud.
     if (provider !== initialProvider) {
       void run({ roles: { [role]: { provider, model } } });
-    } else if (model !== route.model) {
+    } else if (model !== initialModel) {
       void run({ roles: { [role]: { model } } });
     } else {
       setEditing(false);
@@ -150,7 +194,9 @@ function RoleRow({ route, providers, chatProvider, sources, readonly, onChange }
             className={selectClass}
           >
             {role !== 'chat' && (
-              <option value="">Follow chat ({providers[chatProvider]?.display_name ?? chatProvider})</option>
+              <option value="">
+                Follow {inheritedLabel} ({providers[inherited?.provider ?? '']?.display_name ?? inherited?.provider})
+              </option>
             )}
             {Object.values(providers).map((p) => (
               <option key={p.name} value={p.name}>
@@ -222,7 +268,11 @@ function RoleRow({ route, providers, chatProvider, sources, readonly, onChange }
       <td className="py-2 pr-3 text-fm-text-primary">{ROLE_LABELS[role]}</td>
       <td className="py-2 pr-3 text-fm-text-secondary">
         {display}
-        {follows && <span className="ml-2 text-xs text-fm-text-tertiary">follows chat</span>}
+        {follows && (
+          <span className="ml-2 text-xs text-fm-text-tertiary">
+            follows {ROLE_LABELS[followedRole(route)].toLowerCase()}
+          </span>
+        )}
         {!route.provider_initialized && (
           <span className="ml-2 text-xs text-fm-critical">not configured</span>
         )}

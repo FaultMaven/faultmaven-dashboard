@@ -254,3 +254,71 @@ describe('LLMConfigPage roles in cloud', () => {
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith({ reset: ['primary_provider'] }));
   });
 });
+
+describe('LLMConfigPage roles that inherit', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  /** Structured output stored on azure; deep analysis, with nothing set,
+   * takes structured output's route whole. */
+  const chained = () =>
+    cloudConfig({
+      role_routing: [
+        route({ role: 'chat', model: 'gemini-3.5-flash-lite', model_source: 'env-default', model_key: 'CHAT_MODEL' }),
+        route({ role: 'knowledge', provider_source: 'inherited', model: 'gemini-3.5-flash-lite' }),
+        route({
+          role: 'structured_output',
+          provider: 'azure',
+          model: 'my-deployment',
+          provider_source: 'admin-override',
+          provider_key: 'STRUCTURED_OUTPUT_PROVIDER',
+          model_listed: null,
+        }),
+        route({
+          role: 'da',
+          provider: 'azure',
+          model: 'my-deployment',
+          provider_source: 'inherited',
+          provider_key: 'STRUCTURED_OUTPUT_PROVIDER',
+          model_listed: null,
+        }),
+      ],
+    } as Partial<LLMConfig>);
+
+  it('names the role a chained row follows, and offers its route', async () => {
+    await renderPage(chained());
+
+    expect(within(row('Deep analysis')).getByText('follows structured output')).toBeInTheDocument();
+    fireEvent.click(within(row('Deep analysis')).getByRole('button', { name: 'Edit' }));
+
+    const provider = screen.getByLabelText('Deep analysis provider') as HTMLSelectElement;
+    expect(provider.value).toBe('');
+    expect(within(provider).getByText('Follow structured output (Azure)')).toBeInTheDocument();
+    // Azure's open catalogue: free text, not gemini's list.
+    expect((screen.getByLabelText('Deep analysis model') as HTMLInputElement).tagName).toBe('INPUT');
+  });
+
+  it("labels a blank model with what the role would run: chat's model on chat's provider", async () => {
+    await renderPage(chained());
+
+    fireEvent.click(within(row('Knowledge')).getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText('Knowledge model'), { target: { value: '' } });
+
+    // Not gemini's spec default (gemini-3.8-flash): chat runs gemini-3.5-flash-lite.
+    expect(
+      within(screen.getByLabelText('Knowledge model')).getByRole('option', { name: 'Default (gemini-3.5-flash-lite)' }),
+    ).toBeInTheDocument();
+  });
+
+  it('closes an open editor when a reload replaces its row', async () => {
+    mockUpdate.mockResolvedValue({ applied: true, message: 'ok', updated_keys: [], timestamp: '' });
+    await renderPage(cloudConfig());
+
+    fireEvent.click(within(row('Classifier')).getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Classifier provider')).toBeInTheDocument();
+    mockGetConfig.mockResolvedValue(cloudConfig()); // a reload parses a fresh body
+    fireEvent.click(within(row('Synthesis')).getByRole('button', { name: 'Reset' }));
+
+    await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByLabelText('Classifier provider')).not.toBeInTheDocument());
+  });
+});
