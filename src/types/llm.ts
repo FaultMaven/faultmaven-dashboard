@@ -24,6 +24,7 @@ import type { GuardNarrowing } from './contractGuards';
 export type ProviderName =
   | 'anthropic'
   | 'openai'
+  | 'azure'
   | 'gemini'
   | 'fireworks'
   | 'groq'
@@ -54,23 +55,47 @@ export type LLMProvider = Omit<components['schemas']['LLMProviderDetail'], 'name
 /** `GET /api/v1/admin/llm/config`. */
 export type LLMConfig = Omit<
   components['schemas']['LLMConfigResponse'],
-  'deployment' | 'primary_provider' | 'fallback_chain' | 'providers'
+  'deployment' | 'primary_provider' | 'fallback_chain' | 'providers' | 'role_routing'
 > & {
   deployment: 'standalone' | 'cloud';
   primary_provider: PrimaryProvider;
   fallback_chain: ProviderName[];
   providers: Record<string, LLMProvider>;
+  role_routing?: LLMRoleRouting[];
 };
 
-/** `PUT /api/v1/admin/llm/config` — the request body. */
+/** The roles a provider and model pair is set for (`role_routing[].role`). */
+export type LLMRole =
+  | 'chat'
+  | 'classifier'
+  | 'synthesis'
+  | 'knowledge'
+  | 'da'
+  | 'structured_output';
+
+/** One role's resolved provider and model, with where each came from. */
+export type LLMRoleRouting = Omit<components['schemas']['LLMRoleRouting'], 'role'> & {
+  role: LLMRole;
+};
+
+/**
+ * `PUT /api/v1/admin/llm/config` — the request body: role pairs, strict mode,
+ * stored keys to reset, and one provider's API key. The server refuses any
+ * field it does not declare.
+ */
 export type LLMConfigUpdate = Omit<
   components['schemas']['LLMConfigUpdateRequest'],
-  'primary_provider' | 'fallback_chain' | 'provider_name'
+  'provider_name' | 'roles'
 > & {
-  primary_provider?: ProviderName | null;
-  fallback_chain?: ProviderName[] | null;
   provider_name?: ProviderName | null;
+  roles?: Partial<Record<LLMRole, components['schemas']['LLMRolePairUpdate']>>;
 };
+
+/**
+ * `PUT /api/v1/admin/llm/config` — the answer. `applied: false` means the
+ * write was stored but this replica's reload refused it; `message` says why.
+ */
+export type LLMConfigUpdateResult = components['schemas']['LLMConfigUpdateResponse'];
 
 /** `POST /api/v1/admin/llm/config/test`. */
 export type ProviderConnectionTestResult = components['schemas']['LLMConnectionTestResponse'];
@@ -125,5 +150,6 @@ export type LlmTypeGuards = {
   provider: GuardNarrowing<components['schemas']['LLMProviderDetail'], LLMProvider>;
   config: GuardNarrowing<components['schemas']['LLMConfigResponse'], LLMConfig>;
   update: GuardNarrowing<components['schemas']['LLMConfigUpdateRequest'], LLMConfigUpdate>;
+  route: GuardNarrowing<components['schemas']['LLMRoleRouting'], LLMRoleRouting>;
   env: GuardNarrowing<components['schemas']['EnvConfigStatusResponse'], EnvConfigStatus>;
 };

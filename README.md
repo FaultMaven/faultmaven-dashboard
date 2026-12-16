@@ -29,7 +29,7 @@ While the [Copilot](https://github.com/FaultMaven/faultmaven-copilot) is for *re
 
 - **Case Investigation**: Browse and search past cases; open a case for its full detail — Transcript, Issue, auto-generated Report, Hypotheses, and Evidence tabs — and annotate or archive it
 - **Knowledge Base**: Upload runbooks, edit indexed documents, and manage the 3-tier KB (personal / team / global)
-- **LLM Configuration**: Configure providers and API keys, test connections, and set the fallback chain — hot-reloaded, no restart
+- **LLM Configuration**: See each role's provider and model; on a cloud deployment set them, strict mode and API keys, hot-reloaded with no restart (standalone reads `.env`); test connections
 - **Teams**: Create a team, invite colleagues by email, and accept or decline the invitations addressed to you. A team is how cases and runbooks get shared, and nobody joins one without accepting
 - **Administration**: Manage users and roles, and the billing organization that covers a set of accounts — being on a subscription changes what is metered, not what anyone can see
 

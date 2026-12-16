@@ -3,6 +3,7 @@ import { handleAPIResponse } from '../knowledge/errors';
 import type {
   LLMConfig,
   LLMConfigUpdate,
+  LLMConfigUpdateResult,
   ProviderConnectionTestResult,
   EnvConfigStatus,
 } from '../../types/llm';
@@ -23,18 +24,18 @@ export async function getLLMConfig(): Promise<LLMConfig> {
 }
 
 /**
- * Update LLM provider configuration (primary provider, fallback chain, API keys).
- *
- * Persists changes as overrides that take precedence over environment variables.
- * Changes take effect immediately without a restart.
+ * Store LLM settings (role pairs, strict mode, an API key) and remove stored
+ * ones (`reset`), in one write the server judges as a start would. A refusal
+ * is a 422 that changed nothing, thrown with the server's reason.
  */
-export async function updateLLMConfig(update: LLMConfigUpdate): Promise<void> {
+export async function updateLLMConfig(update: LLMConfigUpdate): Promise<LLMConfigUpdateResult> {
   const response = await makeAuthenticatedRequest(LLM_CONFIG_URL, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(update),
   });
   await handleAPIResponse(response, 'Failed to update LLM configuration');
+  return response.json();
 }
 
 /**
