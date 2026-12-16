@@ -1,13 +1,17 @@
-import { useState, useRef, useEffect } from 'react';
-import { testProviderConnection, updateLLMConfig } from '../lib/api';
-import type { LLMProvider, ProviderConnectionTestResult } from '../types/llm';
+import { useState } from 'react';
+import { testProviderConnection } from '../lib/api';
+import type { LLMConfigUpdate, LLMProvider, ProviderConnectionTestResult } from '../types/llm';
 
 interface ProviderCardProps {
   provider: LLMProvider;
   readonly: boolean;
-  onUpdated: () => void;
-  /** Provenance of this provider's model setting: 'admin-override' | 'env-default'. */
-  modelSource?: string;
+  /**
+   * Provenance of this provider's API key ('admin-override' | 'env-default'),
+   * from `config_sources`. Absent: the provider takes no key (`local`).
+   */
+  keySource?: string;
+  /** Sends one write; throws the server's reason when it is refused. */
+  onChange: (update: LLMConfigUpdate) => Promise<void>;
 }
 
 const STATE_BADGE: Record<string, { label: string; className: string }> = {
@@ -16,7 +20,7 @@ const STATE_BADGE: Record<string, { label: string; className: string }> = {
   not_configured: { label: 'Not configured', className: 'bg-fm-surface-alt text-fm-text-tertiary border-fm-border' },
 };
 
-export function ProviderCard({ provider, readonly, onUpdated, modelSource }: ProviderCardProps) {
+export function ProviderCard({ provider, readonly, keySource, onChange }: ProviderCardProps) {
   const [showKeyForm, setShowKeyForm] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [saving, setSaving] = useState(false);
@@ -35,64 +39,13 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
   >(null);
   const [testing, setTesting] = useState(false);
 
-  // Model combobox state
-  const [modelInput, setModelInput] = useState(provider.selected_model ?? '');
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const [savingModel, setSavingModel] = useState(false);
-  const [modelSaved, setModelSaved] = useState(false);
-  const [modelError, setModelError] = useState<string | null>(null);
-  const suggestionsRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-
-  // Sync model input when provider data refreshes
-  useEffect(() => {
-    setModelInput(provider.selected_model ?? '');
-  }, [provider.selected_model]);
-
-  // Clear the "Saved" flash timer if the card unmounts mid-flash.
-  useEffect(() => () => clearTimeout(savedTimerRef.current), []);
-
-  // Persist a model choice. Both the typed-Save path and the suggestion-click
-  // path funnel here so a failure is surfaced (previously swallowed) instead of
-  // silently reverting on the next refresh.
-  const saveModel = async (model: string) => {
-    setSavingModel(true);
-    setModelSaved(false);
-    setModelError(null);
-    try {
-      await updateLLMConfig({ provider_name: provider.name, model });
-      setModelSaved(true);
-      clearTimeout(savedTimerRef.current);
-      savedTimerRef.current = setTimeout(() => setModelSaved(false), 2000);
-      onUpdated();
-    } catch (err) {
-      setModelError(err instanceof Error ? err.message : 'Failed to save model');
-    } finally {
-      setSavingModel(false);
-    }
-  };
-
-  // Close suggestions on outside click
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (suggestionsRef.current && !suggestionsRef.current.contains(e.target as Node) &&
-          inputRef.current && !inputRef.current.contains(e.target as Node)) {
-        setShowSuggestions(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
-
   const handleSaveKey = async () => {
     setSaving(true);
     setSaveError(null);
     try {
-      await updateLLMConfig({ provider_name: provider.name, api_key: apiKey });
+      await onChange({ provider_name: provider.name, api_key: apiKey });
       setShowKeyForm(false);
       setApiKey('');
-      onUpdated();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save API key');
     } finally {
@@ -100,17 +53,15 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
     }
   };
 
-  const handleSaveModel = async () => {
-    const trimmed = modelInput.trim();
-    if (!trimmed || trimmed === provider.selected_model) return;
-    await saveModel(trimmed);
-  };
-
-  const handleSelectSuggestion = (model: string) => {
-    setModelInput(model);
-    setShowSuggestions(false);
-    if (model !== provider.selected_model) {
-      void saveModel(model);
+  const handleRemoveKey = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onChange({ reset: [`${provider.name}_api_key`] });
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to remove the stored API key');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -141,20 +92,8 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
   const inputClass =
     'w-full px-3 py-2 bg-fm-surface-alt border border-fm-border rounded-fm-input text-fm-text-primary placeholder:text-fm-text-tertiary focus:ring-2 focus:ring-fm-accent focus:border-transparent transition-colors text-sm';
 
-  // Filter suggestions by what the user has typed
-  const allModels = [...new Set([
-    ...(provider.selected_model ? [provider.selected_model] : []),
-    // `available_models` is optional on `LLMProviderDetail` — a provider that
-    // has never been probed carries none. Spreading it unguarded threw once
-    // the hand-written type stopped claiming it was always an array.
-    ...(provider.available_models ?? []),
-  ])];
-  const filteredSuggestions = modelInput.trim()
-    ? allModels.filter(m => m.toLowerCase().includes(modelInput.toLowerCase()))
-    : allModels;
-
   const canTest = provider.has_api_key;
-  const modelChanged = modelInput.trim() !== (provider.selected_model ?? '');
+  const takesKey = keySource !== undefined;
   const badge = STATE_BADGE[provider.state] ?? STATE_BADGE.not_configured;
 
   return (
@@ -174,7 +113,8 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
               </span>
             </div>
             <p className="text-xs text-fm-text-tertiary mt-0.5">
-              {provider.has_api_key ? '••••••••••••' : 'No API key set'}
+              {!takesKey ? 'No API key needed' : provider.has_api_key ? '••••••••••••' : 'No API key set'}
+              {keySource === 'admin-override' && <span className="ml-2">set in the dashboard</span>}
               {provider.avg_latency_ms > 0 && (
                 <span className="ml-2">{Math.round(provider.avg_latency_ms)}ms avg</span>
               )}
@@ -191,7 +131,17 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
               {testing ? 'Testing...' : 'Test'}
             </button>
           )}
-          {!readonly && (
+          {!readonly && takesKey && keySource === 'admin-override' && (
+            <button
+              onClick={handleRemoveKey}
+              disabled={saving}
+              title="Remove the stored key: the .env value applies again"
+              className="px-3 py-1 text-xs font-medium text-fm-text-secondary border border-fm-border rounded-fm-btn hover:bg-fm-elevated transition-colors disabled:opacity-50"
+            >
+              Reset Key
+            </button>
+          )}
+          {!readonly && takesKey && (
             <button
               onClick={() => setShowKeyForm(!showKeyForm)}
               className="px-3 py-1 text-xs font-medium text-fm-accent border border-fm-accent/30 rounded-fm-btn hover:bg-fm-accent/10 transition-colors"
@@ -202,78 +152,12 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
         </div>
       </div>
 
-      {/* Model row */}
-      <div className="mt-3 flex items-center gap-2 relative">
-        <span className="text-xs text-fm-text-tertiary flex-shrink-0">Model:</span>
-        {readonly ? (
-          <span className="text-xs text-fm-text-secondary">
-            {provider.selected_model ?? 'Default'}
-          </span>
-        ) : (
-          <>
-            <div className="relative flex-1 max-w-sm">
-              <input
-                ref={inputRef}
-                type="text"
-                value={modelInput}
-                onChange={(e) => { setModelInput(e.target.value); setShowSuggestions(true); }}
-                onFocus={() => setShowSuggestions(true)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); handleSaveModel(); setShowSuggestions(false); }
-                  if (e.key === 'Escape') setShowSuggestions(false);
-                }}
-                placeholder="Enter model name"
-                className="w-full px-2 py-1 bg-fm-surface-alt border border-fm-border rounded-fm-input text-fm-text-primary text-xs focus:ring-2 focus:ring-fm-accent focus:border-transparent transition-colors"
-              />
-              {showSuggestions && filteredSuggestions.length > 0 && (
-                <div
-                  ref={suggestionsRef}
-                  className="absolute z-10 mt-1 w-full bg-fm-surface border border-fm-border rounded-fm-card shadow-lg max-h-40 overflow-y-auto"
-                >
-                  {filteredSuggestions.map((model) => (
-                    <button
-                      key={model}
-                      onClick={() => handleSelectSuggestion(model)}
-                      className={`w-full text-left px-3 py-1.5 text-xs hover:bg-fm-elevated transition-colors ${
-                        model === provider.selected_model ? 'text-fm-accent font-medium' : 'text-fm-text-primary'
-                      }`}
-                    >
-                      {model}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            {modelChanged && !savingModel && (
-              <button
-                onClick={handleSaveModel}
-                className="px-2 py-1 text-xs font-medium text-white bg-fm-accent rounded-fm-btn hover:brightness-110 transition-colors flex-shrink-0"
-              >
-                Save
-              </button>
-            )}
-            {savingModel && <span className="text-xs text-fm-text-tertiary">Saving...</span>}
-            {modelSaved && <span className="text-xs text-fm-success">Saved</span>}
-            {modelError && <span className="text-xs text-fm-critical">{modelError}</span>}
-          </>
-        )}
-        {modelSource && (
-          <span
-            className={`px-1.5 py-0.5 text-[10px] font-medium rounded border flex-shrink-0 ${
-              modelSource === 'admin-override'
-                ? 'bg-fm-accent/10 text-fm-accent border-fm-accent/30'
-                : 'bg-fm-surface-alt text-fm-text-tertiary border-fm-border'
-            }`}
-            title={
-              modelSource === 'admin-override'
-                ? 'Set via the dashboard (overrides .env)'
-                : 'From .env / seed default'
-            }
-          >
-            {modelSource === 'admin-override' ? 'admin override' : 'from .env'}
-          </span>
-        )}
-      </div>
+      {provider.default_model && (
+        <p className="mt-3 text-xs text-fm-text-tertiary">
+          Default model: <span className="text-fm-text-secondary">{provider.default_model}</span>
+          {provider.open_catalogue && <span className="ml-2">(any model name accepted)</span>}
+        </p>
+      )}
 
       {/* Test result */}
       {testResult && (
@@ -297,6 +181,8 @@ export function ProviderCard({ provider, readonly, onUpdated, modelSource }: Pro
       {provider.error_message && !testResult && (
         <p className="mt-2 text-xs text-fm-critical">{provider.error_message}</p>
       )}
+
+      {saveError && !showKeyForm && <p className="mt-2 text-xs text-fm-critical">{saveError}</p>}
 
       {/* API key form — cloud mode only */}
       {showKeyForm && !readonly && (

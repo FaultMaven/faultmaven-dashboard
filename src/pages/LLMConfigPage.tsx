@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PageHeader } from '../components/PageHeader';
 import { ProviderCard } from '../components/ProviderCard';
+import { RoleRoutingTable } from '../components/RoleRoutingTable';
 import { FeatureStatusPanel } from '../components/FeatureStatusPanel';
 import { EnvConfigStatusPanel } from '../components/EnvConfigStatusPanel';
 import { useAuth } from '../context/AuthContext';
 import { getLLMConfig, getEnvConfigStatus, updateLLMConfig } from '../lib/api';
 import { logoutAuth } from '../lib/api';
-import type { LLMConfig, EnvConfigStatus, ProviderName } from '../types/llm';
+import type { LLMConfig, LLMConfigUpdate, EnvConfigStatus } from '../types/llm';
 
 export default function LLMConfigPage() {
   const { clearAuthState } = useAuth();
@@ -16,15 +17,13 @@ export default function LLMConfigPage() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  // Set when a write was stored but this replica's reload refused it.
+  const [notApplied, setNotApplied] = useState<string | null>(null);
 
   const handleLogout = async () => {
     await logoutAuth();
     await clearAuthState();
   };
-
-  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(savedTimerRef.current), []);
 
   const loadConfig = async () => {
     setLoading(true);
@@ -49,28 +48,22 @@ export default function LLMConfigPage() {
     loadConfig();
   }, []);
 
-  const handleSave = async () => {
-    if (!config) return;
-    // `none` is what the backend reports when the fallback chain is empty
-    // (`primary = fallback_chain[0] if fallback_chain else "none"`), and it is
-    // not a provider it will accept back — `updateLLMConfig` validates against
-    // `registry.get_all_provider_names()`. Refuse here with a sentence instead
-    // of posting a value that 4xxs.
-    if (config.primary_provider === 'none') {
-      setSaveError('Choose a primary provider before saving.');
-      return;
-    }
+  /**
+   * One write. A refusal (422, nothing changed) is thrown to the control that
+   * sent it, which shows the server's reason beside itself.
+   */
+  const change = async (update: LLMConfigUpdate) => {
+    const result = await updateLLMConfig(update);
+    setNotApplied(result.applied ? null : result.message);
+    await loadConfig();
+  };
+
+  /** A write from a page-level control, whose error shows by the controls. */
+  const changeHere = async (update: LLMConfigUpdate) => {
     setSaving(true);
     setSaveError(null);
     try {
-      await updateLLMConfig({
-        primary_provider: config.primary_provider,
-        fallback_chain: config.fallback_chain,
-      });
-      setSaved(true);
-      clearTimeout(savedTimerRef.current);
-      savedTimerRef.current = setTimeout(() => setSaved(false), 2000);
-      loadConfig();
+      await change(update);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Failed to save configuration');
     } finally {
@@ -80,8 +73,11 @@ export default function LLMConfigPage() {
 
   const readonly = config?.config_readonly ?? true;
 
-  const selectClass =
-    'px-3 py-2 bg-fm-surface-alt border border-fm-border rounded-fm-input text-fm-text-primary focus:ring-2 focus:ring-fm-accent focus:border-transparent transition-colors text-sm';
+  const sources = config?.config_sources ?? {};
+  const strictStored = sources.strict_provider_mode === 'admin-override';
+  const retired = config?.retired_stored_keys ?? [];
+  const buttonClass =
+    'px-3 py-1 text-xs font-medium text-fm-text-secondary border border-fm-border rounded-fm-btn hover:bg-fm-elevated transition-colors disabled:opacity-50';
 
   return (
     <div className="min-h-screen bg-fm-canvas">
@@ -116,50 +112,56 @@ export default function LLMConfigPage() {
 
         {config && (
           <>
-            {/* Primary provider */}
-            <div className="bg-fm-surface border border-fm-border rounded-fm-card p-6 mb-6">
-              <h3 className="text-base font-semibold text-fm-text-primary mb-4">Primary Provider</h3>
-              {readonly ? (
-                <p className="text-sm text-fm-text-secondary">
-                  {config.providers[config.primary_provider]?.display_name ?? config.primary_provider}
-                </p>
-              ) : (
-                <select
-                  value={config.primary_provider}
-                  onChange={(e) =>
-                    setConfig({ ...config, primary_provider: e.target.value as ProviderName })
-                  }
-                  className={selectClass}
-                >
-                  {/* Rendered ONLY while the value is `none`, so the control
-                      displays what the state actually holds. Without a matching
-                      option the browser falls back to showing the first
-                      provider while `primary_provider` is still `none` — the
-                      page then reads as configured, and Save posts `none`. */}
-                  {config.primary_provider === 'none' && (
-                    <option value="none" disabled>
-                      No provider configured
-                    </option>
-                  )}
-                  {Object.values(config.providers).map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.display_name}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
+            {notApplied && (
+              <div className="text-sm text-fm-warning bg-fm-surface border border-fm-border rounded-fm-btn p-3 mb-4">
+                Saved, but this server did not apply it and still runs the previous configuration: {notApplied}
+              </div>
+            )}
 
-            {/* Fallback chain */}
+            <RoleRoutingTable
+              routes={config.role_routing ?? []}
+              providers={config.providers}
+              sources={sources}
+              readonly={readonly}
+              onChange={change}
+            />
+
+            {/* Routing mode */}
             <div className="bg-fm-surface border border-fm-border rounded-fm-card p-6 mb-6">
-              <h3 className="text-base font-semibold text-fm-text-primary mb-1">Routing Mode</h3>
-              <p className="text-xs text-fm-text-tertiary mb-4">
-                {config.strict_mode
-                  ? 'Strict mode — all traffic routed to the primary provider only.'
-                  : 'Multi-provider — falls back to other providers if the primary fails.'}
-              </p>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold text-fm-text-primary mb-1">Routing Mode</h3>
+                  <p className="text-xs text-fm-text-tertiary">
+                    {config.strict_mode
+                      ? "Strict mode — each call goes to its role's provider, with no fallback."
+                      : 'Multi-provider — a failed call falls back to other providers.'}
+                    {readonly && ' Set STRICT_PROVIDER_MODE in the .env file and restart the server to change it.'}
+                  </p>
+                </div>
+                {!readonly && (
+                  <div className="flex gap-2 flex-shrink-0">
+                    <button
+                      onClick={() => void changeHere({ strict_mode: !config.strict_mode })}
+                      disabled={saving}
+                      className={buttonClass}
+                    >
+                      {config.strict_mode ? 'Allow fallback' : 'Use strict mode'}
+                    </button>
+                    {strictStored && (
+                      <button
+                        onClick={() => void changeHere({ reset: ['strict_provider_mode'] })}
+                        disabled={saving}
+                        title="Remove the stored setting: the .env value applies again"
+                        className={buttonClass}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               {!config.strict_mode && config.fallback_chain.length > 0 && (
-                <ol className="space-y-2">
+                <ol className="space-y-2 mt-4">
                   {config.fallback_chain.map((name, idx) => (
                     <li key={name} className="flex items-center gap-3 text-sm text-fm-text-secondary">
                       <span className="w-5 h-5 flex items-center justify-center rounded-full bg-fm-elevated text-xs font-medium text-fm-text-tertiary">
@@ -170,20 +172,32 @@ export default function LLMConfigPage() {
                   ))}
                 </ol>
               )}
+              {saveError && <p className="mt-3 text-sm text-fm-critical">{saveError}</p>}
             </div>
 
-            {/* Save — cloud mode only */}
-            {!readonly && (
-              <div className="flex items-center gap-3 mb-8">
-                <button
-                  onClick={handleSave}
-                  disabled={saving}
-                  className="px-4 py-2 text-sm font-medium text-white bg-fm-accent rounded-fm-btn hover:brightness-110 transition-colors disabled:opacity-50"
-                >
-                  {saving ? 'Saving...' : 'Save Configuration'}
-                </button>
-                {saved && <span className="text-fm-success text-sm">Saved</span>}
-                {saveError && <span className="text-fm-critical text-sm">{saveError}</span>}
+            {/* Stored keys nothing applies (retired names) */}
+            {retired.length > 0 && (
+              <div className="bg-fm-surface border border-fm-border rounded-fm-card p-6 mb-6">
+                <h3 className="text-base font-semibold text-fm-text-primary mb-1">Retired Settings</h3>
+                <p className="text-xs text-fm-text-tertiary mb-3">
+                  Stored under names this version no longer reads: they apply to nothing.
+                </p>
+                <ul className="space-y-2">
+                  {retired.map((key) => (
+                    <li key={key} className="flex items-center justify-between gap-3 text-sm">
+                      <code className="text-fm-text-secondary">{key}</code>
+                      {!readonly && (
+                        <button
+                          onClick={() => void changeHere({ reset: [key] })}
+                          disabled={saving}
+                          className={buttonClass}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
@@ -196,8 +210,8 @@ export default function LLMConfigPage() {
                     key={provider.name}
                     provider={provider}
                     readonly={readonly}
-                    onUpdated={loadConfig}
-                    modelSource={config.config_sources?.[`${provider.name}_model`]}
+                    keySource={sources[`${provider.name}_api_key`]}
+                    onChange={change}
                   />
                 ))}
               </div>
