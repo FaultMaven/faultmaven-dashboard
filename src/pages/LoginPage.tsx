@@ -340,8 +340,7 @@ export default function LoginPage() {
               className="text-fm-accent hover:underline"
             >
               run it yourself
-            </a>{' '}
-            — so you are never locked in.
+            </a>.
           </p>
 
           <div className="mt-8 pt-6 border-t border-fm-border">
