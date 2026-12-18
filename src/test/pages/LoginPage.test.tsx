@@ -108,7 +108,8 @@ describe('LoginPage', () => {
 
     const selfHost = screen.getByRole('link', { name: /run it yourself/i });
     expect(selfHost).toHaveAttribute('href', SELF_HOST_URL);
-    expect(screen.getByText(/never locked in/i)).toBeInTheDocument();
+    // Offered as a choice, never as an escape from Cloud.
+    expect(document.body.textContent).not.toMatch(/\block(?:ed)?[- ]in\b/i);
     // The site's /self-host page, not the README, so the visit is counted
     // by the site's page analytics.
     expect(new URL(SELF_HOST_URL).pathname).toBe('/self-host');
