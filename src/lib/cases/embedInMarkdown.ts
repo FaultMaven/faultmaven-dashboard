@@ -1,6 +1,7 @@
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
+import { stripHtmlComments } from '../markdownUtils';
 
 /**
  * Putting text into a Markdown document without letting it change the document.
@@ -45,8 +46,8 @@ function htmlRanges(markdown: string): [number, number][] {
 const HTML_PASSES = 5;
 
 /**
- * Markdown with no HTML in it: a complete comment goes, as no reader shows one,
- * and any other tag becomes the text it is on screen in the Dashboard.
+ * Markdown with no HTML in it, as the Dashboard shows it: a comment goes (only
+ * its marker, when nothing closes it) and any other tag becomes text.
  *
  * Many viewers pass HTML through, and there no Markdown block contains it: a
  * comment left open in a quote hides the page to its end. What was inside a tag
@@ -62,9 +63,7 @@ function withoutHtml(markdown: string): string {
     let from = 0;
     let out = '';
     for (const [start, end] of ranges) {
-      out += text.slice(from, start);
-      // One pass over both, so no `<` is left for a dropped comment to join up.
-      out += text.slice(start, end).replace(/<!--[\s\S]*?-->|</g, (match) => (match === '<' ? '&lt;' : ''));
+      out += text.slice(from, start) + stripHtmlComments(text.slice(start, end)).replace(/</g, '&lt;');
       from = end;
     }
     text = out + text.slice(from);
