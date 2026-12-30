@@ -132,17 +132,17 @@ describe('buildCaseMarkdown', () => {
 
     const md = buildCaseMarkdown({ caseDetail, messages: withNotice, evidence, hypotheses });
 
-    expect(md).toContain('#### System\n\nYour runbook draft is ready.');
-    expect(md).toContain('#### System\n\nSomething a future backend sent');
-    expect(md).not.toContain('#### You · Turn 1\n\nYour runbook draft is ready.');
-    expect(md).not.toContain('#### You · Turn 1\n\nSomething a future backend sent');
+    expect(md).toContain('#### System\n\n> Your runbook draft is ready.');
+    expect(md).toContain('#### System\n\n> Something a future backend sent');
+    expect(md).not.toMatch(/#### You · Turn 1\n\n(> )?Your runbook draft is ready\./);
+    expect(md).not.toMatch(/#### You · Turn 1\n\n(> )?Something a future backend sent/);
 
     // A notice claims no turn — matching the screen, which prints none.
     expect(md).not.toContain('#### System · Turn');
 
     // …and the conversational turns around it are untouched.
     expect(md).toContain('#### You · Turn 1\n\nDB is down');
-    expect(md).toContain('#### FaultMaven · Turn 1\n\nChecking connections');
+    expect(md).toContain('#### FaultMaven · Turn 1\n\n> Checking connections');
   });
 
   it('omits optional sections when their data is absent', () => {

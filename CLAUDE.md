@@ -110,7 +110,7 @@ src/
 │   │                        #   ssoErrors, crossTab, lnaDiagnosis
 │   ├── cases/               # Cases API + conversationSurface.ts (the one rule), driver.ts (creator/driver),
 │   │                        #   dockPreference.ts, dateRange.ts, dateColumn.ts, turnLabel.ts, exportMarkdown.ts,
-│   │                        #   closureReason.ts
+│   │                        #   embedInMarkdown.ts, closureReason.ts
 │   ├── breakGlass/          # Operator break-glass API (grants + audited content/transcript open)
 │   ├── teams/               # Teams + invitations client (api.ts) and refusal-slug copy (copy.ts)
 │   ├── organization/        # The billing organization console client (/admin/organization*)

@@ -92,8 +92,9 @@ function screenHasTurn(content: string): boolean {
 
 /** The `#### …` heading the export writes above a message. */
 function exportHeading(markdown: string, content: string): string {
+  // A message FaultMaven wrote is a block quote in the export (#313).
   const lines = markdown.split('\n');
-  const at = lines.indexOf(content);
+  const at = lines.findIndex((line) => line === content || line === `> ${content}`);
   expect(at, `export is missing the message body: ${content}`).toBeGreaterThan(-1);
   const heading = lines.slice(0, at).reverse().find((l) => l.startsWith('#### '));
   return (heading ?? '').replace(/^#### /, '');
@@ -268,6 +269,7 @@ describe('message attribution — the two renderers cannot disagree', () => {
       expect(screenLabel(content)).toBe('System');
       expect(exportHeading(markdown, content)).toBe('System');
       expect(markdown).not.toContain(`#### You · Turn 1\n\n${content}`);
+      expect(markdown).not.toContain(`#### You · Turn 1\n\n> ${content}`);
     }
   });
 });
