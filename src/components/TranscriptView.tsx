@@ -1,6 +1,7 @@
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
+import { UserText } from '@faultmaven/copilot-ui/user-text';
 import type { CaseMessage } from '../types/cases';
 import { prepareMarkdown } from '../lib/markdownUtils';
 import {
@@ -71,6 +72,11 @@ const KIND_PRESENTATION: Record<MessageKind, { accent: string; labelColor: strin
  * can differ in presentation but not in capability, and capability is what bit
  * last time. Whichever is showing, there is only ever one.
  *
+ * A USER row is shown as typed, through the panel's own `UserText`, and the other
+ * rows as markdown. Users paste logs and configs: markdown turns `# cat x` into a
+ * heading, and `prepareMarkdown` deletes an XML comment. This module is the one
+ * door to `@faultmaven/copilot-ui/user-text`.
+ *
  * So it is NOT interchangeable with the shared panel in either direction. The
  * panel is an interactive shell bound to the signed-in user's own cases and
  * could not answer for the break-glass page even if it were asked to; and it
@@ -116,21 +122,25 @@ export function TranscriptView({ messages }: TranscriptViewProps) {
                   </span>
                 )}
               </div>
-              <div className={transcriptProseClasses}>
-                <Markdown
-                  remarkPlugins={[remarkGfm]}
-                  rehypePlugins={[rehypeHighlight]}
-                  components={{
-                    a: (props) => <a {...props} target="_blank" rel="noopener noreferrer" />,
-                    // The closure-turn reply embeds the resolution summary
-                    // (Causal Map included) inline, so the transcript needs
-                    // the same mermaid routing as the Report tab.
-                    pre: PreWithMermaid,
-                  }}
-                >
-                  {prepareMarkdown(msg.content)}
-                </Markdown>
-              </div>
+              {kind === 'user' ? (
+                <UserText text={msg.content} className="text-sm leading-relaxed text-fm-text-primary" />
+              ) : (
+                <div className={transcriptProseClasses}>
+                  <Markdown
+                    remarkPlugins={[remarkGfm]}
+                    rehypePlugins={[rehypeHighlight]}
+                    components={{
+                      a: (props) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+                      // The closure-turn reply embeds the resolution summary
+                      // (Causal Map included) inline, so the transcript needs
+                      // the same mermaid routing as the Report tab.
+                      pre: PreWithMermaid,
+                    }}
+                  >
+                    {prepareMarkdown(msg.content)}
+                  </Markdown>
+                </div>
+              )}
             </div>
           </div>
         );
