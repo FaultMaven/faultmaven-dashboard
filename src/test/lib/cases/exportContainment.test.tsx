@@ -80,6 +80,7 @@ const BREAKS_OUT: [string, string][] = [
   ['an unclosed HTML block', 'look:\n<pre>\n\nERR a'],
   ['an unclosed tag inside a line', 'look <textarea> or <style> here'],
   ['an HTML comment holding a fence', `<!--\n${F}\n-->\n${F}\n<script>\n${F}\n<style>`],
+  ['a comment whose removal would join up another', 'a <!-<!-- x -->- maxThreads=200'],
   ['a comment HTML ends early', 'a <!-- b --!> <script> --> c'],
   ['headings', '# cat /etc/hosts\n## Resolution\ntext\n---'],
   ['a list left open', '- a\n  - b'],

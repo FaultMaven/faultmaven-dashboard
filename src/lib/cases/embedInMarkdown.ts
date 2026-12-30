@@ -62,8 +62,9 @@ function withoutHtml(markdown: string): string {
     let from = 0;
     let out = '';
     for (const [start, end] of ranges) {
-      const html = text.slice(start, end).replace(/<!--[\s\S]*?-->/g, '');
-      out += text.slice(from, start) + html.replace(/</g, '&lt;');
+      out += text.slice(from, start);
+      // One pass over both, so no `<` is left for a dropped comment to join up.
+      out += text.slice(start, end).replace(/<!--[\s\S]*?-->|</g, (match) => (match === '<' ? '&lt;' : ''));
       from = end;
     }
     text = out + text.slice(from);
