@@ -53,7 +53,7 @@ change reaches both or reaches neither.
 - **Import the package ENTRY only.** Deep subpaths resolve and are still off
   limits: they exist for the extension, which lives in the same repository as
   the package and can be updated in the same commit.
-- **`/contract`, `/turn-label`, `/mermaid-config` and `/deleting` are the code
+- **`/contract`, `/turn-label`, `/mermaid-config`, `/deleting` and `/user-text` are the code
   exceptions, each through ONE door per subject.** They carry the cross-repo names both
   repositories must agree on, and they are cheap (constants and two DOM
   readers, no panel). `advertisement.ts` owns the panel attribute and window
@@ -63,12 +63,15 @@ change reaches both or reaches neither.
   `components/MermaidDiagram.tsx` the MERMAID SITE CONFIG — mermaid's config
   is one global the embedded panel initializes too, so both pass the one
   object (fm#2119); `lib/cases/deleting.ts` the DELETING notice and re-read
-  schedule, which the case page and the panel share (fm#2341). Nothing else may reach any of these subpaths, and no door
+  schedule, which the case page and the panel share (fm#2341);
+  `components/TranscriptView.tsx` the USER'S OWN MESSAGE — `UserText`, which shows
+  it as typed in the panel and the read-only Transcript alike (#312). Nothing else may reach any of these subpaths, and no door
   may pull another's names — routing capabilities through `advertisement.ts`
   would make the capability GATE depend on the module it gates. The file list, the per-file name sets and the
   per-subpath door list are all asserted.
 
-  The exempt modules must stay **import-free** (`mermaid-config.ts` imports only
+  The exempt modules must stay **import-free**, `user-text.ts` aside, whose
+  component imports React and its own splitter (`mermaid-config.ts` imports only
   mermaid's config type, which TypeScript erases; the boundary test reads the
   TypeScript-emitted code, so it skips type-only imports and nothing else), and
   that is the whole basis of the exemption: the entry costs +200 kB in the
@@ -79,8 +82,9 @@ change reaches both or reaches neither.
   took the chunk from 825,630 to 826,167 bytes (+537). The boundary test walks
   one hop — each door, matched by its package-root path, may re-export only
   its own zero-dependency leaves (`turn-label.ts`: `lib/state/turn-label` and
-  `lib/state/message-kind`; `deleting.ts`: `lib/cases/deleting`), and a leaf
-  reaches nothing.
+  `lib/state/message-kind`; `deleting.ts`: `lib/cases/deleting`;
+  `user-text.ts`: `shared/ui/components/UserText`), and a leaf
+  reaches nothing but what the test lists for it.
 - **The one runtime import OF THE ENTRY is dynamic**, in
   `CopilotPanelMount.tsx`. That is what keeps the shared UI out of the entry
   chunk so nothing of it is fetched before sign-in. The exempt subpaths above

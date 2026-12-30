@@ -137,3 +137,38 @@ describe('TranscriptView — message attribution', () => {
     expect(accentOf('An answer')).toContain('border-fm-accent');
   });
 });
+
+describe("TranscriptView — a user's own message", () => {
+  const rowOf = (role: CaseMessage['role'], content: string) => {
+    const { container } = render(
+      <TranscriptView messages={[makeMessage({ message_id: 'm1', role, content })]} />
+    );
+    return container.querySelector<HTMLElement>('div.pl-4')!;
+  };
+
+  it('keeps pasted text as typed', () => {
+    // Each line was damaged by markdown, or deleted by `prepareMarkdown` (#312).
+    const pasted = [
+      '# cat /etc/hosts',
+      '__init__ [ERROR] C:\\*tmp',
+      '<server>',
+      '  <!-- maxThreads=200 -->',
+      '</server>',
+    ].join('\n');
+    const row = rowOf('user', pasted);
+    expect(row.querySelector('p')?.textContent).toBe(pasted);
+    expect(row.querySelector('p')?.className).toContain('whitespace-pre-wrap');
+    expect(row.querySelector('h1, strong')).toBeNull();
+  });
+
+  it('sets fenced blocks and inline code as code', () => {
+    const row = rowOf('user', 'Each is under its own `$` line:\n```\n$ ls\n  a\n```');
+    expect(row.querySelector('code')?.textContent).toBe('`$`');
+    expect(row.querySelector('pre')?.textContent).toBe('$ ls\n  a');
+  });
+
+  it.each(['assistant', 'system'] as const)('still renders a row from %s as markdown', (role) => {
+    const row = rowOf(role, 'Check **node-local** storage');
+    expect(row.querySelector('strong')?.textContent).toBe('node-local');
+  });
+});

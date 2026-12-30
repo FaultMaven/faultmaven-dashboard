@@ -71,14 +71,18 @@ const nonTsSources = import.meta.glob<string>(
  *    `deleting.ts` re-exports `lib/cases/deleting.ts`, which imports nothing. The
  *    case page and the panel show the same case being deleted, so they say one
  *    sentence on one schedule (faultmaven#2341);
+ *  - the USER-TEXT component: the Transcript tab and the panel show the same
+ *    message a user wrote, so one component renders both (faultmaven-dashboard#312).
+ *    `user-text.ts` reaches React, which this app loads anyway, and one
+ *    import-free splitter;
  *  - the CONTRACT, because importing those three values from the ENTRY pulls
  *    the whole package into the eager graph. Measured: it moved the host store,
  *    transport and persistence internals into this app's entry chunk (+200 kB
  *    for every signed-out visitor), which ADR-016 D3 forbids. `contract.ts`
  *    imports nothing, and the same measurement puts it at +196 bytes.
  */
-/** The `.ts` exceptions, which must be proven import-free to keep their exemption. */
-const EXEMPT_MODULES = ['contract', 'turn-label', 'mermaid-config', 'deleting'] as const;
+/** The `.ts` exceptions, which must be proven to reach nothing but their listed leaves. */
+const EXEMPT_MODULES = ['contract', 'turn-label', 'mermaid-config', 'deleting', 'user-text'] as const;
 
 const DEEP_PATH_EXCEPTIONS = [
   `${PACKAGE}/styles/globals.css`,
@@ -92,6 +96,7 @@ const EXEMPT_DOORS: Record<string, string[]> = {
   'turn-label': ['../../lib/cases/turnLabel.ts'],
   'mermaid-config': ['../../components/MermaidDiagram.tsx'],
   deleting: ['../../lib/cases/deleting.ts'],
+  'user-text': ['../../components/TranscriptView.tsx'],
 };
 
 interface ModuleReference {
@@ -341,6 +346,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
         '/node_modules/@faultmaven/copilot-ui/turn-label.ts',
         '/node_modules/@faultmaven/copilot-ui/mermaid-config.ts',
         '/node_modules/@faultmaven/copilot-ui/deleting.ts',
+        '/node_modules/@faultmaven/copilot-ui/user-text.ts',
       ],
       { query: '?raw', import: 'default', eager: true },
     );
@@ -366,6 +372,9 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
         '/node_modules/@faultmaven/copilot-ui/lib/state/message-kind.ts',
         '/node_modules/@faultmaven/copilot-ui/deleting.ts',
         '/node_modules/@faultmaven/copilot-ui/lib/cases/deleting.ts',
+        '/node_modules/@faultmaven/copilot-ui/user-text.ts',
+        '/node_modules/@faultmaven/copilot-ui/shared/ui/components/UserText.tsx',
+        '/node_modules/@faultmaven/copilot-ui/lib/utils/user-text.ts',
       ],
       { query: '?raw', import: 'default', eager: true },
     );
@@ -373,7 +382,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
 
     // Fail closed: a renamed or moved module must break this rather than make
     // every assertion below vacuous.
-    expect(files.length).toBe(7);
+    expect(files.length).toBe(10);
 
     // Each DOOR, by its package-root path, and the import-free leaves (asserted
     // here) it may re-export. A LEAF, or a door reaching another's leaf, fails:
@@ -383,6 +392,14 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
       'turn-label': ['./lib/state/turn-label', './lib/state/message-kind'],
       'mermaid-config': [],
       deleting: ['./lib/cases/deleting'],
+      'user-text': ['./shared/ui/components/UserText'],
+    };
+    // The one leaf that is not import-free: a component, so React, and its splitter.
+    const LEAF_IMPORTS: Record<string, string[]> = {
+      '/node_modules/@faultmaven/copilot-ui/shared/ui/components/UserText.tsx': [
+        'react',
+        '../../../lib/utils/user-text',
+      ],
     };
     const doorAt = (file: string) =>
       EXEMPT_MODULES.find((m) => file === `/node_modules/@faultmaven/copilot-ui/${m}.ts`);
@@ -390,7 +407,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
 
     for (const [file, source] of files) {
       const door = doorAt(file);
-      const allowed = door ? LEAVES_OF[door] : [];
+      const allowed = door ? LEAVES_OF[door] : (LEAF_IMPORTS[file] ?? []);
       for (const s of runtimeSpecifiers(source, file)) {
         expect(allowed, `${file} reaches ${s}`).toContain(s);
       }
