@@ -4,6 +4,10 @@
  * The export is the archival copy, so it is held to what a reader sees when it
  * is rendered: no text inserted into it may change how the text after it
  * renders, and what a user typed reads back as typed.
+ *
+ * That holds in a viewer that passes HTML through, too. There the end of a block
+ * quote does not end a comment or a <style> opened inside it: the browser reads
+ * the page after Markdown is done. So every export here must hold no live HTML.
  */
 import { describe, it, expect } from 'vitest';
 import { render } from '@testing-library/react';
@@ -12,6 +16,27 @@ import remarkGfm from 'remark-gfm';
 import { buildCaseMarkdown, type CaseMarkdownInputs } from '../../../lib/cases/exportMarkdown';
 
 const F = '```';
+
+interface HastNode {
+  type: string;
+  value?: string;
+  children?: HastNode[];
+}
+
+/** The HTML a viewer would pass through: react-markdown marks it `raw`, then makes it text. */
+function liveHtml(markdown: string): string[] {
+  const found: string[] = [];
+  const visit = (node: HastNode) => {
+    if (node.type === 'raw') found.push(node.value ?? '');
+    node.children?.forEach(visit);
+  };
+  render(
+    <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[() => (tree: HastNode) => visit(tree)]}>
+      {markdown}
+    </Markdown>,
+  ).unmount();
+  return found;
+}
 
 function exported(over: {
   detail?: object;
@@ -38,6 +63,7 @@ function exported(over: {
     })),
     hypotheses: over.hypotheses ?? [],
   } as unknown as CaseMarkdownInputs);
+  expect(liveHtml(markdown)).toEqual([]);
   return render(<Markdown remarkPlugins={[remarkGfm]}>{markdown}</Markdown>).container;
 }
 
@@ -52,6 +78,9 @@ const BREAKS_OUT: [string, string][] = [
   ['an unclosed tilde fence', 'look:\n~~~\nERR a'],
   ['an unclosed HTML comment', 'look:\n<!-- maxThreads=200'],
   ['an unclosed HTML block', 'look:\n<pre>\n\nERR a'],
+  ['an unclosed tag inside a line', 'look <textarea> or <style> here'],
+  ['an HTML comment holding a fence', `<!--\n${F}\n-->\n${F}\n<script>\n${F}\n<style>`],
+  ['a comment HTML ends early', 'a <!-- b --!> <script> --> c'],
   ['headings', '# cat /etc/hosts\n## Resolution\ntext\n---'],
   ['a list left open', '- a\n  - b'],
   ['a lone carriage return before a fence', `look:\r${F}\rERR a`],
@@ -94,6 +123,41 @@ describe('the export contains the text it inserts', () => {
     const line = `a # b ${F} c`;
     expect(outline(doc)).toEqual([line, 'Issue', 'Hypotheses', 'Evidence', `log line — ${line}`, 'Resolution']);
   });
+});
+
+describe('Markdown FaultMaven wrote', () => {
+  const reply = (content: string) =>
+    exported({ messages: [{ role: 'assistant', content }] }).querySelector('blockquote:last-of-type')!;
+
+  it('shows a placeholder as text, and leaves code alone', () => {
+    const doc = reply(`Run it on <pod-name>, as in \`exec <pod-name>\`:\n${F}\ncat <file\n<!-- kept -->\n${F}`);
+    expect(doc.querySelector('p')?.textContent).toBe('Run it on <pod-name>, as in exec <pod-name>:');
+    expect(doc.querySelector('pre')?.textContent).toBe('cat <file\n<!-- kept -->\n');
+  });
+
+  it('drops a complete comment outside code, which no viewer shows', () => {
+    expect(reply('before <!-- note --> after').textContent?.trim()).toBe('before  after');
+    expect(reply('<!-- note\nover lines -->\n\n**after**').textContent?.trim()).toBe('after');
+  });
+
+  it('keeps a link in angle brackets a link', () => {
+    expect(reply('See <https://example.com/a>.').querySelector('a')?.getAttribute('href')).toBe('https://example.com/a');
+  });
+});
+
+it.each([
+  'fails in <style> and <!-- x',
+  // Code on their own, but not in a heading.
+  '~~~ <style>',
+  '``` <style>',
+])('a title, summary, filename and hypothesis show their tags as text: %s', (text) => {
+  const doc = exported({
+    detail: { title: text },
+    evidence: [{ summary: text, source_file: { filename: text } }],
+    hypotheses: [{ text, state: 'active', likelihood: 0.5, evidence_count: 1 }],
+  });
+  expect(outline(doc)).toEqual([text, 'Issue', 'Hypotheses', 'Evidence', `log line — ${text}`, 'Resolution']);
+  expect(doc.textContent?.split(text)).toHaveLength(5);
 });
 
 describe('what a user typed reads back as typed', () => {

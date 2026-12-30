@@ -1,9 +1,14 @@
+import remarkGfm from 'remark-gfm';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+
 /**
  * Putting text into a Markdown document without letting it change the document.
  *
  * Text inserted raw keeps its Markdown meaning: an unclosed fence or HTML
  * comment takes over everything after it, and a pasted `# cat /etc/hosts`
- * becomes a heading. The document outlives the session it records, so each
+ * becomes a heading. A tag does the same in any viewer that passes HTML
+ * through. The document outlives the session it records, so each
  * piece goes in through one of these, by what it is (#313).
  */
 
@@ -20,20 +25,70 @@ export function verbatim(text: string): string {
   return `${fence}\n${text}\n${fence}`;
 }
 
+const parser = unified().use(remarkParse).use(remarkGfm);
+type Tree = ReturnType<typeof parser.parse>;
+type MarkdownNode = Tree | Tree['children'][number];
+
+/** Where a Markdown reader finds HTML, in order: `[start, end)` offsets, never inside code. */
+function htmlRanges(markdown: string): [number, number][] {
+  const ranges: [number, number][] = [];
+  const visit = (node: MarkdownNode): void => {
+    if (node.type === 'html' && node.position) {
+      ranges.push([node.position.start.offset ?? 0, node.position.end.offset ?? markdown.length]);
+    }
+    if ('children' in node) node.children.forEach(visit);
+  };
+  visit(parser.parse(markdown));
+  return ranges;
+}
+
+const HTML_PASSES = 5;
+
+/**
+ * Markdown with no HTML in it: a complete comment goes, as no reader shows one,
+ * and any other tag becomes the text it is on screen in the Dashboard.
+ *
+ * Many viewers pass HTML through, and there no Markdown block contains it: a
+ * comment left open in a quote hides the page to its end. What was inside a tag
+ * is read as Markdown once the tag is text, and may hold more, hence the passes;
+ * text that outlasts them loses every `<`.
+ */
+function withoutHtml(markdown: string): string {
+  let text = markdown;
+  for (let pass = 0; pass < HTML_PASSES; pass++) {
+    if (!text.includes('<')) return text;
+    const ranges = htmlRanges(text);
+    if (ranges.length === 0) return text;
+    let from = 0;
+    let out = '';
+    for (const [start, end] of ranges) {
+      const html = text.slice(start, end).replace(/<!--[\s\S]*?-->/g, '');
+      out += text.slice(from, start) + html.replace(/</g, '&lt;');
+      from = end;
+    }
+    text = out + text.slice(from);
+  }
+  return text.replace(/</g, '&lt;');
+}
+
 /**
  * Markdown FaultMaven wrote: still rendered, inside a block quote. The quote's
  * end closes whatever the text left open, and its headings are the quote's.
  */
 export function quoted(markdown: string): string {
-  return markdown
+  const quote = markdown
     .split(LINE_BREAK)
     .map((line) => (line ? `> ${line}` : '>'))
     .join('\n');
+  // Read as the quote it will be, not as the text it was.
+  return withoutHtml(quote);
 }
 
-/** Text whose place holds one line, a heading or a list item: its line breaks become spaces. */
+/** Text whose place holds one line, a heading or a list item: line breaks become spaces, tags text. */
 export function oneLine(text: string): string {
-  return text.trim().replace(/\s*[\r\n]\s*/g, ' ');
+  // Read as the heading it will be: alone, a leading `~~~` would make it code.
+  const heading = '# ';
+  return withoutHtml(heading + text.trim().replace(/\s*[\r\n]\s*/g, ' ')).slice(heading.length);
 }
 
 /**
