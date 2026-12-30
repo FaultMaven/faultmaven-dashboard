@@ -1,6 +1,7 @@
 import { getCaseMessages, getCaseEvidenceList, getCaseUI } from './api';
 import { closureMeaningFor } from './closureReason';
-import { messageAuthorLabel, transcriptTurnNumbers } from './messageAttribution';
+import { oneLine, quoted, typed, verbatim } from './embedInMarkdown';
+import { messageAuthorLabel, messageKind, transcriptTurnNumbers } from './messageAttribution';
 import { caseTurnCount } from './turnLabel';
 import type {
   CaseDetail,
@@ -35,6 +36,9 @@ function formatDate(value: string | null | undefined): string {
 /**
  * Build a complete Markdown document for a case. Pure and deterministic given
  * its inputs (no I/O, no `Date.now()`), so it is unit-testable.
+ *
+ * Text the case holds never goes in raw: `embedInMarkdown` says how each kind
+ * does, so that none of it can change how the rest of the record renders.
  */
 export function buildCaseMarkdown({
   caseDetail,
@@ -45,7 +49,7 @@ export function buildCaseMarkdown({
   const lines: string[] = [];
   const title = caseDetail.title || 'Untitled Case';
 
-  lines.push(`# ${title}`);
+  lines.push(`# ${oneLine(title)}`);
   lines.push('');
   lines.push(`- **Case ID:** \`${caseDetail.case_id}\``);
   lines.push(`- **State:** ${caseDetail.state}`);
@@ -60,7 +64,7 @@ export function buildCaseMarkdown({
   // Issue
   lines.push('## Issue');
   lines.push('');
-  lines.push(caseDetail.description || '_No problem statement recorded._');
+  lines.push(caseDetail.description ? quoted(caseDetail.description) : '_No problem statement recorded._');
   lines.push('');
 
   // Milestones
@@ -78,7 +82,7 @@ export function buildCaseMarkdown({
     lines.push('');
     for (const h of hypotheses) {
       const pct = Math.round(h.likelihood * 100);
-      lines.push(`- **[${h.state}]** ${h.text} _(${pct}% · ${h.evidence_count} evidence)_`);
+      lines.push(`- **[${h.state}]** ${oneLine(h.text)} _(${pct}% · ${h.evidence_count} evidence)_`);
     }
     lines.push('');
   }
@@ -89,20 +93,18 @@ export function buildCaseMarkdown({
     lines.push('');
     for (const ev of evidence) {
       const source = ev.source_file
-        ? `${ev.source_file.filename} · turn ${ev.collected_at_turn}`
+        ? `${oneLine(ev.source_file.filename)} · turn ${ev.collected_at_turn}`
         : `chat · turn ${ev.collected_at_turn}`;
-      lines.push(`### ${ev.category.replace(/_/g, ' ')} — ${ev.summary}`);
+      lines.push(`### ${ev.category.replace(/_/g, ' ')} — ${oneLine(ev.summary)}`);
       lines.push('');
       lines.push(`_Source: ${source}_`);
       lines.push('');
       if (ev.extract) {
-        lines.push('```');
-        lines.push(ev.extract);
-        lines.push('```');
+        lines.push(verbatim(ev.extract));
         lines.push('');
       }
       if (ev.analysis) {
-        lines.push(ev.analysis);
+        lines.push(quoted(ev.analysis));
         lines.push('');
       }
     }
@@ -121,7 +123,7 @@ export function buildCaseMarkdown({
     lines.push('');
     lines.push('### Closure Reason');
     lines.push('');
-    lines.push(sentences.length > 0 ? `**${closure.title}** — ${sentences.join(' ')}` : `**${closure.title}**`);
+    lines.push(oneLine(sentences.length > 0 ? `**${closure.title}** — ${sentences.join(' ')}` : `**${closure.title}**`));
   }
   lines.push('');
 
@@ -142,7 +144,7 @@ export function buildCaseMarkdown({
       const turn = turns[i];
       lines.push(turn === null ? `#### ${who}` : `#### ${who} · Turn ${turn}`);
       lines.push('');
-      lines.push(msg.content);
+      lines.push(messageKind(msg.role) === 'user' ? typed(msg.content) : quoted(msg.content));
       lines.push('');
     });
   }

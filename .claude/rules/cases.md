@@ -158,7 +158,10 @@ case ID, created date, creator, driver) + tabbed content + resolution notes
 **Export / Archive to Markdown** (ADR-018 D2) is a read-only, client-side
 download: `fetchCaseMarkdown` (`src/lib/cases/exportMarkdown.ts`) builds the
 record and the page hands it to the browser as a `text/markdown` Blob — no
-state change on the server.
+state change on the server. Text from the case never goes in raw
+(`src/lib/cases/embedInMarkdown.ts`, #313): a user's message is `typed`, other
+Markdown `quoted`, an extract `verbatim`, a heading or list item `oneLine`, so
+none of it can change how the rest of the record renders.
 
 - **ReportTab**: view-only display of auto-generated terminal summaries
   (resolution or closure), markdown-rendered, with download. No manual generate.
