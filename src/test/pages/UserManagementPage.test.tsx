@@ -4,7 +4,10 @@ import { MemoryRouter } from 'react-router-dom';
 import UserManagementPage from '../../pages/UserManagementPage';
 import type { UserProfile, UserListResponse } from '../../types/users';
 
-vi.mock('../../lib/api', () => ({
+vi.mock('../../lib/api', async () => ({
+  // The real reading of the error, so these tests hold the codes themselves.
+  unfinishedSignOut: (await vi.importActual<typeof import('../../lib/users/api')>('../../lib/users/api')).unfinishedSignOut,
+  revokeUserTokens: vi.fn().mockResolvedValue(undefined),
   logoutAuth: vi.fn().mockResolvedValue(undefined),
   listUsers: vi.fn(),
   updateUserRole: vi.fn().mockResolvedValue(undefined),
@@ -23,12 +26,14 @@ vi.mock('../../hooks/useNavigationItems', () => ({
   ]),
 }));
 
-import { listUsers, updateUserRole, deactivateUser } from '../../lib/api';
+import { listUsers, updateUserRole, deactivateUser, revokeUserTokens } from '../../lib/api';
+import { APIError } from '../../lib/knowledge/errors';
 import { useAuth } from '../../context/AuthContext';
 
 const mockListUsers = listUsers as ReturnType<typeof vi.fn>;
 const mockUpdateUserRole = updateUserRole as ReturnType<typeof vi.fn>;
 const mockDeactivateUser = deactivateUser as ReturnType<typeof vi.fn>;
+const mockRevokeUserTokens = revokeUserTokens as ReturnType<typeof vi.fn>;
 const mockUseAuth = useAuth as unknown as ReturnType<typeof vi.fn>;
 
 /**
@@ -310,5 +315,103 @@ describe('UserManagementPage — backend-real admin user shape', () => {
     });
 
     await waitFor(() => expect(mockDeactivateUser).toHaveBeenCalledWith('u-standard'));
+  });
+});
+
+describe('UserManagementPage: a write that failed after, or without, being saved', () => {
+  const refused = (status: number, code?: string, message = 'server words') => new APIError(message, status, code);
+  const list = (...users: UserProfile[]): UserListResponse => ({ users, total: users.length, limit: 50, offset: 0 });
+  const roleOf = (user: UserProfile) => screen.getByLabelText(`Role for ${user.email}`) as HTMLSelectElement;
+  const demoted: UserProfile = { ...adminUser, roles: ['user', 'viewer'] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUseAuth.mockReturnValue(authAs('u-signed-in'));
+    for (const mock of [mockListUsers, mockUpdateUserRole, mockDeactivateUser, mockRevokeUserTokens]) mock.mockReset();
+    mockUpdateUserRole.mockResolvedValue(undefined);
+    mockDeactivateUser.mockResolvedValue(undefined);
+    mockRevokeUserTokens.mockResolvedValue(undefined);
+  });
+
+  /** Demote Ada; the server holds the demotion whatever it answers. */
+  async function demote(error: APIError) {
+    mockListUsers.mockResolvedValueOnce(list(adminUser, standardUser)).mockResolvedValue(list(demoted, standardUser));
+    mockUpdateUserRole.mockRejectedValueOnce(error);
+    renderPage();
+    await screen.findByText('Ada Admin');
+    fireEvent.change(roleOf(adminUser), { target: { value: 'user' } });
+  }
+
+  it.each([
+    ['REVOCATION_UNCONFIRMED', /started around the time of the change may still be active/],
+    ['REVOCATION_NOT_IN_FORCE', /existing sessions may keep working until they expire/],
+  ])('%s: shows the saved role and finishes the sign-out, never repeating the write', async (code, left) => {
+    await demote(refused(500, code));
+
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('The role change was saved, but signing out Ada Admin did not finish.');
+    expect(notice).toHaveTextContent(left);
+    // The server's sentence tells an API caller which request to send.
+    expect(screen.queryByText('server words')).not.toBeInTheDocument();
+    await waitFor(() => expect(roleOf(adminUser).value).toBe('user'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish signing out' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(mockRevokeUserTokens).toHaveBeenCalledWith('u-admin');
+    expect(mockUpdateUserRole).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the notice, with the newer outcome, when finishing fails too', async () => {
+    await demote(refused(500, 'REVOCATION_NOT_IN_FORCE'));
+    mockRevokeUserTokens
+      .mockRejectedValueOnce(refused(500, 'REVOCATION_UNCONFIRMED'))
+      .mockRejectedValueOnce(refused(503, undefined, 'Authentication service unavailable.'));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish signing out' }));
+    await screen.findByText('That did not finish either. Try again.');
+    expect(screen.getByRole('alert')).toHaveTextContent(/started around the time/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Finish signing out' }));
+    await screen.findByText('Authentication service unavailable.');
+    expect(screen.getByRole('button', { name: 'Finish signing out' })).toBeEnabled();
+  });
+
+  it('a deactivation: closes the dialog, shows the account inactive, and offers the same', async () => {
+    mockListUsers
+      .mockResolvedValueOnce(list(standardUser))
+      .mockResolvedValue(list({ ...standardUser, is_active: false }));
+    mockDeactivateUser.mockRejectedValueOnce(refused(500, 'REVOCATION_NOT_IN_FORCE'));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Deactivate' }));
+    fireEvent.click((await screen.findByRole('dialog')).querySelector('button:last-child') as HTMLElement);
+
+    expect(await screen.findByText('Inactive')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The account was deactivated, but signing out Stan Standard');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('holds one notice per user, and drops it when a later write signs the user out', async () => {
+    await demote(refused(500, 'REVOCATION_NOT_IN_FORCE'));
+    await screen.findByRole('alert');
+    await waitFor(() => expect(roleOf(standardUser)).toBeInTheDocument());
+    mockUpdateUserRole.mockRejectedValueOnce(refused(500, 'REVOCATION_UNCONFIRMED'));
+    fireEvent.change(roleOf(standardUser), { target: { value: 'admin' } });
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+
+    await waitFor(() => expect(roleOf(adminUser)).toBeInTheDocument());
+    fireEvent.change(roleOf(adminUser), { target: { value: 'admin' } });
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
+    expect(screen.getByRole('alert')).toHaveTextContent('Stan Standard');
+  });
+
+  it.each([
+    ['an account that changed meanwhile', refused(409, 'ACCOUNT_CHANGED', 'Nothing was saved.')],
+    ['a 500 with no code', refused(500, 'Internal Server Error', 'Something broke.')],
+  ])('%s: shows the error over a reloaded list, with no sign-out to finish', async (_label, error) => {
+    await demote(error);
+
+    expect(await screen.findByText(error.message)).toBeInTheDocument();
+    await waitFor(() => expect(roleOf(adminUser).value).toBe('user'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

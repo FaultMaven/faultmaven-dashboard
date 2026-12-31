@@ -4,8 +4,15 @@ import { UserTable } from '../components/UserTable';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PaginationControls } from '../components/PaginationControls';
 import { useAuth } from '../context/AuthContext';
-import { listUsers, updateUserRole, deactivateUser, logoutAuth } from '../lib/api';
-import type { UserProfile, DashboardRoleValue } from '../types/users';
+import {
+  listUsers,
+  updateUserRole,
+  deactivateUser,
+  revokeUserTokens,
+  unfinishedSignOut,
+  logoutAuth,
+} from '../lib/api';
+import type { UnfinishedSignOut, UserProfile, DashboardRoleValue } from '../lib/api';
 
 const PAGE_SIZE = 50;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -24,6 +31,22 @@ function deactivateMessage(user: UserProfile | null): string {
   return 'Deactivate this user? They will lose access immediately and all their active sessions are revoked.';
 }
 
+/** A saved change whose sign-out did not finish, kept until it does. */
+interface PendingSignOut {
+  userId: string;
+  name: string;
+  saved: string;
+  left: UnfinishedSignOut;
+  busy?: boolean;
+  error?: string;
+}
+
+/** What the user may still be able to do, by what the server could confirm. */
+const LEFT_OPEN: Record<UnfinishedSignOut, string> = {
+  REVOCATION_UNCONFIRMED: 'A session started around the time of the change may still be active.',
+  REVOCATION_NOT_IN_FORCE: 'Their existing sessions may keep working until they expire.',
+};
+
 export default function UserManagementPage() {
   const { clearAuthState, authState } = useAuth();
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -34,6 +57,7 @@ export default function UserManagementPage() {
   const [search, setSearch] = useState('');
   const [confirmDeactivate, setConfirmDeactivate] = useState<UserProfile | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingSignOuts, setPendingSignOuts] = useState<PendingSignOut[]>([]);
 
   const handleLogout = async () => {
     await logoutAuth();
@@ -81,27 +105,57 @@ export default function UserManagementPage() {
   // `platform_admin` from the row — a privilege change the backend did not
   // make (it replaces the org-scoped axis alone, faultmaven#706) and this page
   // would have invented. The refetch is what makes that impossible.
-  const handleChangeRole = async (userId: string, role: DashboardRoleValue) => {
+  //
+  // It follows a FAILED write too. A failure can come after the change was
+  // saved (its sign-out did not finish), or because the account changed under
+  // this page, and either way the row on screen is out of date.
+  const writeUser = async (userId: string, write: () => Promise<void>, saved: string, failed: string) => {
     setActionError(null);
     try {
-      await updateUserRole(userId, { role });
-      await loadUsers(page);
+      await write();
+      // A write that succeeds signs the user out, so nothing earlier is owed.
+      settleSignOut(userId);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update role');
+      const left = unfinishedSignOut(err);
+      if (left) {
+        const user = users.find((u) => u.user_id === userId);
+        const name = user?.full_name || user?.email || userId;
+        setPendingSignOuts((all) => [...all.filter((p) => p.userId !== userId), { userId, name, saved, left }]);
+      } else {
+        setActionError(err instanceof Error ? err.message : failed);
+      }
+    }
+    await loadUsers(page);
+  };
+
+  const settleSignOut = (userId: string) => setPendingSignOuts((all) => all.filter((p) => p.userId !== userId));
+
+  const updateSignOut = (userId: string, change: Partial<PendingSignOut>) =>
+    setPendingSignOuts((all) => all.map((p) => (p.userId === userId ? { ...p, ...change } : p)));
+
+  const handleFinishSignOut = async (userId: string) => {
+    updateSignOut(userId, { busy: true, error: undefined });
+    try {
+      await revokeUserTokens(userId);
+      settleSignOut(userId);
+    } catch (err) {
+      const left = unfinishedSignOut(err);
+      updateSignOut(userId, {
+        busy: false,
+        ...(left && { left }),
+        error: left || !(err instanceof Error) ? 'That did not finish either. Try again.' : err.message,
+      });
     }
   };
 
+  const handleChangeRole = (userId: string, role: DashboardRoleValue) =>
+    writeUser(userId, () => updateUserRole(userId, { role }), 'The role change was saved', 'Failed to update role');
+
   const handleDeactivate = async () => {
     if (!confirmDeactivate) return;
-    setActionError(null);
-    try {
-      await deactivateUser(confirmDeactivate.user_id);
-      await loadUsers(page);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to deactivate user');
-    } finally {
-      setConfirmDeactivate(null);
-    }
+    const { user_id: userId } = confirmDeactivate;
+    await writeUser(userId, () => deactivateUser(userId), 'The account was deactivated', 'Failed to deactivate user');
+    setConfirmDeactivate(null);
   };
 
   const inputClass =
@@ -139,6 +193,30 @@ export default function UserManagementPage() {
             {actionError}
           </div>
         )}
+
+        {pendingSignOuts.map((pending) => (
+          <div
+            key={pending.userId}
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-fm-warning bg-fm-warning-bg border border-fm-warning-border rounded-fm-btn p-3"
+          >
+            <p className="min-w-0 break-words">
+              <span className="font-medium">
+                {pending.saved}, but signing out {pending.name} did not finish.
+              </span>{' '}
+              {LEFT_OPEN[pending.left]}
+              {pending.error && <span className="block mt-1 text-fm-critical">{pending.error}</span>}
+            </p>
+            <button
+              type="button"
+              disabled={pending.busy}
+              onClick={() => handleFinishSignOut(pending.userId)}
+              className="shrink-0 px-3 py-1.5 font-medium border border-fm-warning-border rounded-fm-btn hover:bg-fm-surface disabled:opacity-50 transition-colors"
+            >
+              {pending.busy ? 'Signing out…' : 'Finish signing out'}
+            </button>
+          </div>
+        ))}
 
         <div className="bg-fm-surface rounded-fm-card border border-fm-border overflow-hidden">
           {loading ? (

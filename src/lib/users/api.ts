@@ -1,5 +1,5 @@
 import { makeAuthenticatedRequest, buildQueryParams } from '../knowledge/client';
-import { handleAPIResponse } from '../knowledge/errors';
+import { APIError, handleAPIResponse } from '../knowledge/errors';
 import type { UserListResponse, UserRoleUpdate } from '../../types/users';
 
 const USERS_BASE = '/api/v1/admin/users';
@@ -79,4 +79,29 @@ export async function deactivateUser(userId: string): Promise<void> {
     method: 'POST',
   });
   await handleAPIResponse(response, 'Failed to deactivate user');
+}
+
+/**
+ * What a role change or deactivation left when it was SAVED but signing the
+ * user out did not finish (a 500 with one of these as its code, #3220 in core):
+ *   - `REVOCATION_UNCONFIRMED`: earlier tokens are refused, but a session
+ *     started around the time of the request may still be active
+ *   - `REVOCATION_NOT_IN_FORCE`: every token the user holds may still work
+ * The write must not be repeated; `revokeUserTokens` finishes it.
+ */
+export type UnfinishedSignOut = 'REVOCATION_UNCONFIRMED' | 'REVOCATION_NOT_IN_FORCE';
+
+/** The unfinished sign-out an error reports, or null for any other failure. */
+export function unfinishedSignOut(error: unknown): UnfinishedSignOut | null {
+  if (!(error instanceof APIError)) return null;
+  const { errorCode } = error;
+  return errorCode === 'REVOCATION_UNCONFIRMED' || errorCode === 'REVOCATION_NOT_IN_FORCE' ? errorCode : null;
+}
+
+/** Sign a user out everywhere (`POST /auth/users/{id}/revoke-tokens`). Safe to repeat. */
+export async function revokeUserTokens(userId: string): Promise<void> {
+  const response = await makeAuthenticatedRequest(`/api/v1/auth/users/${userId}/revoke-tokens`, {
+    method: 'POST',
+  });
+  await handleAPIResponse(response, 'Failed to sign the user out');
 }

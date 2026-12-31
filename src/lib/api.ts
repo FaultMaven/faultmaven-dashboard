@@ -137,9 +137,12 @@ export {
   listUsers,
   updateUserRole,
   deactivateUser,
+  revokeUserTokens,
+  unfinishedSignOut,
 } from './users';
 
 export type {
+  UnfinishedSignOut,
   UserProfile,
   UserListResponse,
   UserRoleUpdate,
