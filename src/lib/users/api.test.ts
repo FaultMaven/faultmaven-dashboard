@@ -12,12 +12,13 @@ vi.mock('../knowledge/client', async () => {
   };
 });
 vi.mock('../knowledge/errors', () => ({
+  APIError: class APIError extends Error {},
   handleAPIResponse: vi.fn(),
 }));
 
 import { makeAuthenticatedRequest } from '../knowledge/client';
 import * as usersApi from './api';
-import { listUsers, updateUserRole, deactivateUser } from './api';
+import { listUsers, updateUserRole, deactivateUser, revokeUserTokens } from './api';
 
 const mockRequest = makeAuthenticatedRequest as ReturnType<typeof vi.fn>;
 
@@ -68,6 +69,14 @@ describe('users API', () => {
       '/api/v1/admin/users/u1/deactivate',
       expect.objectContaining({ method: 'POST' })
     );
+  });
+
+  it('revokeUserTokens POSTs the revoke-tokens endpoint of the auth module', async () => {
+    mockRequest.mockResolvedValueOnce({ json: async () => ({}) });
+
+    await revokeUserTokens('u1');
+
+    expect(mockRequest).toHaveBeenCalledWith('/api/v1/auth/users/u1/revoke-tokens', { method: 'POST' });
   });
 
   // D3: no FaultMaven invite endpoint — provisioning moves to the IdP/SCIM.
