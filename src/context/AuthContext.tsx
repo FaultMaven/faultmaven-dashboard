@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
   useRef,
   useMemo,
@@ -365,7 +366,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // While the session cannot be renewed: another tab's write of this user's session
   // arrives over its signal, not a timer. The interval is the network retry only.
-  useEffect(() => {
+  // A layout effect, so the listener is there when the card is: the signal comes
+  // once, and one that landed before a passive effect ran would be lost.
+  useLayoutEffect(() => {
     if (!sessionRenewalFailed) return;
     const id = setInterval(() => void runSessionLoad(), CONFIG_REPROBE_INTERVAL_MS);
     const unsubscribe = subscribeCrossTabAuthState(async (state) => {
