@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 // The app's `window.browser.storage`, over `localStorage`, as `main.tsx` installs it.
 import '../../lib/storage';
-import { PANEL_STORAGE_NAMESPACE } from '../../copilot/webHost';
+import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
 import { TEST_AUTH_STATE, TEST_PROFILE } from '../support/authFixtures';
 
 /**

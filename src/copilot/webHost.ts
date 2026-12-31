@@ -19,23 +19,8 @@ import type {
   StoredValue,
 } from '@faultmaven/copilot-ui';
 import config from '../config';
+import { PANEL_STORAGE_NAMESPACE } from '../lib/copilot/panelStorage';
 import { COPILOT_STORE_URL, PAGE_CAPTURE_UNSUPPORTED_REASON } from './storeListing';
-
-/**
- * Namespace for the panel's own keys in this viewer's `localStorage`.
- *
- * Distinct from the `faultmaven_` prefix the Dashboard's auth storage adapter
- * uses (`lib/storage.ts`), so the two keyspaces cannot collide: the panel
- * persists conversation caches and titles under names it chose for extension
- * `storage.local`, where nothing else lives, and this app's own keys were
- * chosen with no knowledge of them.
- *
- * `localStorage`, not `sessionStorage`: this is per-VIEWER state — pinned
- * cases, titles, the conversation cache — and a person who closes a tab and
- * comes back expects it, exactly as the extension's `storage.local` survives a
- * side-panel teardown.
- */
-export const PANEL_STORAGE_NAMESPACE = 'fm.copilot.';
 
 /** Local storage this browser actually offers, or null (private mode, blocked). */
 function safeLocalStorage(): Storage | null {
@@ -54,6 +39,11 @@ function safeLocalStorage(): Storage | null {
  * return the same type — the extension's `storage.local` is structured, and a
  * store that handed back strings would silently change the meaning of every
  * value the shared UI persists.
+ *
+ * `localStorage`, not `sessionStorage`: this is per-VIEWER state — pinned
+ * cases, titles, the conversation cache — and a person who closes a tab and
+ * comes back expects it, exactly as the extension's `storage.local` survives a
+ * side-panel teardown. A sign-out removes it (`AuthManager.clearAuthState`).
  *
  * ABSENT KEYS ARE OMITTED, not returned as `undefined` entries. `useDataRecovery`
  * distinguishes "no conversations cached" from "an empty cache" by key presence,

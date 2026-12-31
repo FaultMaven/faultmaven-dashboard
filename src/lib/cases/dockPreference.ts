@@ -11,8 +11,8 @@ import { authLocalStore } from '../storage';
  * a second one over the same prefix: that module exists to be the single owner
  * of the codec, and a duplicate is a second place to update when it gains
  * behaviour. Deliberately NOT `fm.copilot.`,
- * which belongs to the panel and whose sole writer is the package
- * (`clearPersistedSession`). A Dashboard preference living in the panel's
+ * which belongs to the panel and which a sign-out empties
+ * (`removePanelStorage`). A Dashboard preference living in the panel's
  * namespace would be purged on sign-out along with the panel's session, and
  * would couple this app to a key name the package is free to change.
  *

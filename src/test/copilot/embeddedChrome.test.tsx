@@ -32,7 +32,8 @@ import CopilotPanel, {
 } from '@faultmaven/copilot-ui';
 import { PageHeader } from '../../components/PageHeader';
 import CopilotPanelMount from '../../copilot/CopilotPanelMount';
-import { PANEL_STORAGE_NAMESPACE, createWebHostCapabilities } from '../../copilot/webHost';
+import { createWebHostCapabilities } from '../../copilot/webHost';
+import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
 import { resetPageSingletonsForTests } from '../../copilot/pageSingletons';
 
 vi.mock('../../lib/auth/functions', () => ({
