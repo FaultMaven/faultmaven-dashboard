@@ -204,6 +204,24 @@ describe('a reload while the session cannot be renewed (faultmaven#2999)', () =>
     expect(await screen.findByText('page for ada')).toBeInTheDocument();
   });
 
+  // The signal comes once. One that lands as the card appears must find a listener.
+  it('hears another tab’s renewed session from the moment the card is on screen', async () => {
+    const { AUTH_STATE_STORAGE_KEY } = await import('../../lib/auth/crossTab');
+    const renewed = JSON.stringify({ ...TEST_AUTH_STATE, access_token: 'tok-other-tab' });
+    // A mutation observer runs right after the commit that draws the card.
+    const observer = new MutationObserver(() => {
+      if (!screen.queryByRole('heading', { name: "Can't reach FaultMaven" })) return;
+      observer.disconnect();
+      localStorage.setItem(AUTH_STATE_STORAGE_KEY, renewed);
+      window.dispatchEvent(new StorageEvent('storage', { key: AUTH_STATE_STORAGE_KEY, newValue: renewed }));
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    await reloadAt('/cases');
+
+    expect(await screen.findByText('page for ada')).toBeInTheDocument();
+  });
+
   it('retries quietly at the reprobe cadence, and stops once the session is renewed', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const { authManager, CONFIG_REPROBE_INTERVAL_MS } = await reloadAt('/cases');
