@@ -12,9 +12,10 @@ import CopilotPanel, {
   clearHostStore,
   type WiredHost,
 } from '@faultmaven/copilot-ui';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createWebHostCapabilities } from '../../copilot/webHost';
 import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
+import { setViewport } from '../support/viewport';
 import { resetPageSingletonsForTests } from '../../copilot/pageSingletons';
 import type { WebSession } from '../../copilot/webSession';
 import type { components } from '../../types/api.generated';
@@ -23,6 +24,8 @@ import type { components } from '../../types/api.generated';
 // session it builds is real, and only what that session reads is stubbed, the
 // credential store and the `/auth/me` profile.
 const auth = vi.hoisted(() => ({
+  /** What the page's own requests are sent with. */
+  getAccessToken: async () => 'tok-live',
   getAccessTokenFor: vi.fn(),
   peekAccessToken: vi.fn(),
   refreshTokens: vi.fn(),
@@ -786,5 +789,50 @@ describe('the dock’s Case Closed card for a case closed mitigation_sufficient 
     expect(await screen.findByText(EXCHANGES[3][1])).toBeInTheDocument();
     // Only now is the whole panel on screen for the negative check to scan: no client label.
     expect(document.body.textContent).not.toMatch(/Mitigated|Mitigation applied|Stabilized/);
+  });
+
+  it('archived while open: the page keeps the refused question until its "Open the record" is followed (faultmaven#3576)', async () => {
+    let archived = false;
+    const sent: SentRequest[] = [];
+    vi.stubGlobal('fetch', stubBackend(sent, (r) => {
+      if (r.path.endsWith('/driver-candidates')) return json({ candidates: [] });
+      if (r.path === `/api/v1/cases/${CASE_ID}/record`) return json({ archived_at: AT, text: 'The whole record' });
+      if (r.method === 'POST' && r.path === `/api/v1/cases/${CASE_ID}/turns`) archived = true;
+      if (!archived || !r.path.startsWith(`/api/v1/cases/${CASE_ID}`)) return answerCase(r);
+      if (r.path === `/api/v1/cases/${CASE_ID}`) return json({ ...CASE_ROW, archive: { archived_at: AT } });
+      return new Response(JSON.stringify({ detail: 'This case is archived.' }), {
+        status: 409,
+        headers: { 'x-error-code': 'CASE_ARCHIVED' },
+      });
+    }));
+    setViewport('wide');
+    vi.resetModules();
+    vi.doMock('../../context/AuthContext', () => ({
+      useAuth: () => ({ authState: { user: { user_id: 'u1', username: 'ada' } }, deployment: 'cloud', clearAuthState: vi.fn() }),
+    }));
+    await import('@faultmaven/copilot-ui');
+    const { default: CaseDetailPage } = await import('../../pages/CaseDetailPage');
+    const { container } = render(
+      <MemoryRouter initialEntries={[`/cases/${CASE_ID}`]}>
+        <Routes>
+          <Route path="/cases/:caseId" element={<CaseDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText(EXCHANGES[3][1]);
+    await userEvent.type(container.querySelector('textarea') as HTMLTextAreaElement, 'did the TTL matter{Enter}');
+
+    expect(await screen.findByText('Not sent. This case was archived and is read-only.')).toBeInTheDocument();
+    // Coming back to the window, the page finds it out by itself, and leaves the question.
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    const open = () => screen.getAllByRole('button', { name: 'Open the record' });
+    await waitFor(() => expect(open()).toHaveLength(2)); // the page's own, and the panel's
+    expect(screen.getByText('did the TTL matter')).toBeInTheDocument();
+    expect(sent.filter((r) => r.path.endsWith('/record'))).toHaveLength(0);
+
+    await userEvent.click(open()[1]);
+    expect(await screen.findByText('The whole record')).toBeInTheDocument();
+    expect(screen.queryByText('did the TTL matter')).not.toBeInTheDocument();
+    vi.doUnmock('../../context/AuthContext');
   });
 });

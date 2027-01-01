@@ -8,6 +8,7 @@ import {
   disambiguatedLabels,
   type CaseParties,
 } from '../lib/cases/driver';
+import { ARCHIVED_DRIVER_TEXT, isArchivedRefusal } from '../lib/cases/archive';
 import { APIError } from '../lib/knowledge/errors';
 import type { CaseDriverCandidate, CaseSummary } from '../lib/api';
 
@@ -35,7 +36,7 @@ interface CaseDriverFieldProps {
    */
   onCaseStale: (caseId: string) => void;
   /**
-   * The page withholds the hand-off (the case is being deleted, faultmaven#2341):
+   * The page withholds the hand-off (the case is being deleted or is archived):
    * the driver's name still shows and an open list closes. As whenever the
    * hand-off becomes allowed again, the candidates read before are dropped, so
    * the control returns only after a fresh read.
@@ -60,7 +61,7 @@ interface Notice {
  *   driver. In standalone, and for a case shared with nobody, the creator is
  *   the only candidate and drives, so there is nobody to offer and the control
  *   stays hidden, and
- * - the page does not withhold it (`handOffWithheld`: the case is being deleted).
+ * - the page does not withhold it (`handOffWithheld`).
  *
  * A DISCLOSURE OF BUTTONS, NOT A `<select>`. A native select fires `change`
  * on every arrow key while closed in some browsers, and here a change is a
@@ -183,7 +184,10 @@ export function CaseDriverField({
         if (!liveRef.current) return;
         const status = err instanceof APIError ? err.statusCode : undefined;
         setOpen(false);
-        if (status === 409) {
+        if (isArchivedRefusal(err)) {
+          setNotice({ text: ARCHIVED_DRIVER_TEXT, tone: 'error' });
+          onCaseStale(caseId);
+        } else if (status === 409) {
           setNotice({
             text: 'Someone else changed this case at the same time. It has been reloaded; choose again.',
             tone: 'error',

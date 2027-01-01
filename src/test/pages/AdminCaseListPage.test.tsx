@@ -579,7 +579,7 @@ describe('AdminCaseListPage', () => {
   describe('where a row opens (ADR-012 D9 + faultmaven#846)', () => {
     // The operator's OWN cases must keep the full case page. Routing them
     // through the reduced operator view would strip the Issue/Report/
-    // Hypotheses/Evidence tabs, archive and annotate — and write an
+    // Hypotheses/Evidence tabs and the conversation — and write an
     // operator-access audit row every time someone opened their own data.
     // Everyone else's must take the operator route, because `GET /cases/{id}`
     // has no operator bypass and would 404.

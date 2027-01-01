@@ -6,6 +6,7 @@ import { TranscriptView } from '../components/TranscriptView';
 import { BreakGlassRequestDialog } from '../components/BreakGlassRequestDialog';
 import { useAuth } from '../context/AuthContext';
 import { logoutAuth } from '../lib/api';
+import { ARCHIVED_OPERATOR_TEXT, isArchivedRefusal } from '../lib/cases/archive';
 import {
   openAdminCaseContent,
   openAdminCaseTranscript,
@@ -202,6 +203,8 @@ export default function AdminCaseContentPage() {
   const [transcript, setTranscript] = useState<AdminCaseMessagesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // No grant opens an archived case, and every try is one more recorded access.
+  const [archived, setArchived] = useState(false);
   const [requesting, setRequesting] = useState(false);
   // Monotonic request id: only the latest load may apply its result. Without it
   // a slow Retry that rejects *after* a newly-granted load succeeded would wipe
@@ -226,6 +229,7 @@ export default function AdminCaseContentPage() {
     const reqId = ++reqIdRef.current;
     setLoading(true);
     setError(null);
+    setArchived(false);
     try {
       const opened = await openAdminCaseContent(caseId);
       // Fetched only after the content read succeeded. Ordering it this way
@@ -237,7 +241,8 @@ export default function AdminCaseContentPage() {
       setTranscript(messages);
     } catch (err) {
       if (reqId !== reqIdRef.current) return;
-      setError(err instanceof Error ? err.message : 'Failed to open case');
+      if (isArchivedRefusal(err)) setArchived(true);
+      else setError(err instanceof Error ? err.message : 'Failed to open case');
       // Drop anything previously loaded. A revoked or lapsed grant must take
       // the content off the screen, not leave it visible under a banner.
       setContent(null);
@@ -280,6 +285,10 @@ export default function AdminCaseContentPage() {
 
         {loading ? (
           <div className="text-fm-text-tertiary text-sm py-8">Opening case...</div>
+        ) : archived ? (
+          <p role="status" className="border border-fm-border rounded-fm-btn p-4 text-sm text-fm-text-secondary">
+            {ARCHIVED_OPERATOR_TEXT}
+          </p>
         ) : error ? (
           <div className="border border-fm-critical-border bg-fm-critical-bg rounded-fm-btn p-4">
             <p className="text-sm text-fm-critical">{error}</p>

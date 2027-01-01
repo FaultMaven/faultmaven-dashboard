@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useContext } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   getCaseMessages,
@@ -21,6 +21,7 @@ import { IssueTab } from './IssueTab';
 import { TranscriptView } from './TranscriptView';
 import { CasePanelMount } from './CasePanelMount';
 import { StaleNote } from './StaleNote';
+import { CaseArchivedContext, isArchivedRefusal } from '../lib/cases/archive';
 import type { CaseConversationLayout } from '../lib/cases/conversationSurface';
 
 type Tab = 'transcript' | 'evidence' | 'hypotheses' | 'report' | 'issue';
@@ -70,6 +71,8 @@ interface CaseTabsProps {
   readOnly: boolean;
   /** Whether the viewer created the case (`isCaseCreator`, decided by the page); see ReportTab. */
   viewerIsCreator: boolean;
+  /** The case is archived: no strip and no tab, only the live panel where this component hosts it. */
+  panelOnly?: boolean;
   /** Forwarded to the docked panel; see CopilotPanelMount. */
   onCaseChanged?: (caseId: string) => void;
 }
@@ -163,6 +166,7 @@ function useCaseRead<T>(
   read: (caseId: string) => Promise<T>,
   failure: string,
 ): { data: T | null; loading: boolean; error: string | null; stale: boolean; refreshing: boolean } {
+  const onArchived = useContext(CaseArchivedContext);
   const [held, setHeld] = useState<{ caseId: string; revision: string; data: T } | null>(null);
   const [failed, setFailed] = useState<{ caseId: string; revision: string; message: string } | null>(null);
 
@@ -175,11 +179,13 @@ function useCaseRead<T>(
         setFailed(null);
       },
       (err: unknown) => {
-        if (!cancelled) setFailed({ caseId, revision, message: err instanceof Error ? err.message : failure });
+        if (cancelled) return;
+        setFailed({ caseId, revision, message: err instanceof Error ? err.message : failure });
+        if (isArchivedRefusal(err)) onArchived();
       },
     );
     return () => { cancelled = true; };
-  }, [caseId, revision, read, failure]);
+  }, [caseId, revision, read, failure, onArchived]);
 
   const have = held !== null && held.caseId === caseId;
   const failedHere = failed !== null && failed.caseId === caseId;
@@ -530,7 +536,7 @@ function HypothesesTab({ caseId, caseDetail, revision }: { caseId: string; caseD
   );
 }
 
-export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator, onCaseChanged }: CaseTabsProps) {
+export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator, panelOnly = false, onCaseChanged }: CaseTabsProps) {
   const { surface, transcriptTabShown, viewportBounded } = layout;
   // The primitive, not the object: the page hands a new `caseDetail` on every
   // re-read, and only a change the server stamped is worth a refetch.
@@ -668,8 +674,8 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="flex-shrink-0 flex border-b border-fm-border mb-3">
-        {tabLabels.map(({ id, label }) => (
+      <div className={panelOnly ? 'hidden' : 'flex-shrink-0 flex border-b border-fm-border mb-3'}>
+        {(panelOnly ? [] : tabLabels).map(({ id, label }) => (
           <button
             key={id}
             onClick={() => setActiveTab(id)}
@@ -698,7 +704,7 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
           costs the user's work. */}
       {transcriptIsLive && (
         <div
-          className={activeTab === 'transcript' ? 'flex-1 min-h-0' : 'hidden'}
+          className={panelOnly || activeTab === 'transcript' ? 'flex-1 min-h-0' : 'hidden'}
           data-testid="transcript-tab-panel"
         >
           {/* `visible` follows the ACTIVE TAB: this arm stays mounted behind
@@ -708,7 +714,7 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
           <CasePanelMount
             caseId={caseId}
             readOnly={readOnly}
-            visible={activeTab === 'transcript'}
+            visible={panelOnly || activeTab === 'transcript'}
             onCaseChanged={onCaseChanged}
           />
         </div>
@@ -717,7 +723,7 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
           one here; without it the viewport-bounded page would simply clip it.
           The read-only transcript belongs in this container and not in the
           live arm's: it is read, like the report and the evidence beside it. */}
-      {!(activeTab === 'transcript' && transcriptIsLive) && (
+      {!panelOnly && !(activeTab === 'transcript' && transcriptIsLive) && (
         // A SCROLLER ONLY WHERE THE PAGE IS BOUNDED. Bounding exists to keep a
         // composer above the fold, so on a page with no composer at all the
         // record is long-form content and the PAGE scrolls, as it did before
