@@ -66,7 +66,12 @@ export function CaseRunbookField({
   // While a save runs the panel stays open, so its outcome has a place to show.
   const savingRef = useRef(false);
 
-  if (!mayChange && open) setOpen(false);
+  const [couldChange, setCouldChange] = useState(mayChange);
+  if (couldChange !== mayChange) {
+    setCouldChange(mayChange);
+    if (mayChange) setRefusal(null); // handed back: "You no longer drive this case." is untrue now
+    else setOpen(false);
+  }
 
   // The control can go while focus is inside it (the case finished, or was
   // handed on). Focus then moves to the line, not to <body>. A ref cleanup runs

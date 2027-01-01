@@ -189,6 +189,18 @@ describe('a refusal', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it('goes when the case is handed back to the reader', async () => {
+    const { rerender } = await refusedWith(new APIError('server words', 403, 'CASE_NOT_DRIVER'));
+    const page = (mayChange: boolean) => (
+      <CaseRunbookField caseId="case-1" values={ALL} mayChange={mayChange} onSaved={vi.fn()} onCaseStale={vi.fn()} />
+    );
+    const status = screen.getByTestId('case-runbook-status');
+    rerender(page(false));
+    expect(status).toHaveTextContent('You no longer drive this case.');
+    rerender(page(true));
+    expect(status.textContent).toBe('');
+  });
+
   it('any other failure keeps the panel and the choice, with the words', async () => {
     const { onCaseStale } = await refusedWith(new APIError('Upstream is down', 503));
     expect(screen.getByText('Upstream is down')).toBeInTheDocument();
