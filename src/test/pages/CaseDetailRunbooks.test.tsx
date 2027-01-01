@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 
 /**
  * The runbook switches on the case page: who gets "Change", and what the page
@@ -129,6 +129,7 @@ async function renderPage(changes: Record<string, unknown> = {}) {
   read.mockResolvedValue({ ...CASE, ...changes } as never);
   render(
     <MemoryRouter initialEntries={['/cases/case-1']}>
+      <Link to="/cases/case-2">next case</Link>
       <Routes>
         <Route path="/cases/:caseId" element={<CaseDetailPage />} />
       </Routes>
@@ -209,6 +210,23 @@ describe('what the page does with the answer', () => {
     await saveWithoutBuiltin();
     expect(line()).toBe('on, without the built-in ones');
     expect(read.mock.calls.length).toBe(before + 1);
+  });
+
+  it('an answer that lands on another case leaves that case alone', async () => {
+    await renderPage();
+    let answer: (v: { use_runbooks: boolean; use_builtin_runbooks: boolean }) => void = () => {};
+    vi.mocked(setCaseRunbookUse).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await saveWithoutBuiltin();
+
+    read.mockResolvedValue({ ...CASE, case_id: 'case-2', title: 'The next case' } as never);
+    fireEvent.click(screen.getByRole('link', { name: 'next case' }));
+    await screen.findByRole('heading', { name: 'The next case' });
+    const before = read.mock.calls.length;
+    await act(async () => answer({ use_runbooks: true, use_builtin_runbooks: false }));
+
+    expect(line()).toBe('on');
+    expect(screen.getByTestId('case-runbook-status').textContent).toBe('');
+    expect(read.mock.calls.length).toBe(before);
   });
 
   it('a case that finished meanwhile is read again and loses "Change"', async () => {

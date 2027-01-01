@@ -57,7 +57,9 @@ export function CaseRunbookField({
   onCaseStale,
 }: CaseRunbookFieldProps) {
   const [open, setOpen] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
+  // The values a save put in force: "Saved." holds only while they are shown.
+  const [savedValues, setSavedValues] = useState<RunbookSwitches | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const panelId = useId();
   const lineRef = useRef<HTMLSpanElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
@@ -97,18 +99,19 @@ export function CaseRunbookField({
     } finally {
       savingRef.current = false;
     }
-    onSaved(caseId, {
+    const inForce: RunbookSwitches = {
       use_runbooks: saved.use_runbooks,
       use_builtin_runbooks: saved.use_builtin_runbooks,
-    });
-    setNotice({ text: 'Saved.', tone: 'info' });
+    };
+    onSaved(caseId, inForce);
+    setSavedValues(inForce);
     close();
   };
 
   const onRefused = (err: unknown) => {
     const words = staleRefusal(err);
     if (words === undefined) return false;
-    setNotice(words === null ? null : { text: words, tone: 'error' });
+    setRefusal(words);
     close();
     onCaseStale(caseId);
     return true;
@@ -145,7 +148,8 @@ export function CaseRunbookField({
             aria-controls={open ? panelId : undefined}
             onClick={() => {
               if (savingRef.current) return;
-              setNotice(null);
+              setSavedValues(null);
+              setRefusal(null);
               setOpen((o) => !o);
             }}
             className="px-2 py-0.5 text-xs text-fm-text-secondary border border-fm-border rounded-fm-btn hover:text-fm-accent hover:border-fm-accent/40 hover:bg-fm-accent/10 transition-colors"
@@ -175,9 +179,9 @@ export function CaseRunbookField({
       <span
         role="status"
         data-testid="case-runbook-status"
-        className={notice?.tone === 'error' ? 'text-fm-critical' : 'text-fm-text-secondary'}
+        className={refusal ? 'text-fm-critical' : 'text-fm-text-secondary'}
       >
-        {notice?.text ?? ''}
+        {refusal ?? (savedValues && sameSwitches(savedValues, stored) ? 'Saved.' : '')}
       </span>
     </span>
   );

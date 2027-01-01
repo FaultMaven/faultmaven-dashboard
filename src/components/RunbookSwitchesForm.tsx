@@ -73,7 +73,9 @@ export function RunbookSwitchesForm({
     }
   };
 
+  const canCancel = !busy && (changed || onCancel !== undefined);
   const cancel = () => {
+    if (!canCancel) return;
     setTouched({});
     setStatus(null);
     onCancel?.();
@@ -105,8 +107,9 @@ export function RunbookSwitchesForm({
         {note}
       </p>
       <div className="flex items-center gap-2">
-        {/* `aria-disabled`, not `disabled`: `submit` does the refusing, and a
-            disabled button drops the focus of the person who just pressed it. */}
+        {/* `aria-disabled`, not `disabled`, and never unmounted: the handlers do
+            the refusing, and a button that is disabled or removed drops the
+            focus of the person who just pressed it. */}
         <button
           type="submit"
           aria-disabled={!changed || busy}
@@ -114,16 +117,14 @@ export function RunbookSwitchesForm({
         >
           {busy ? 'Saving…' : 'Save'}
         </button>
-        {(changed || onCancel) && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={cancel}
-            className="rounded-fm-btn border border-fm-border px-2.5 py-1 text-xs text-fm-text-secondary hover:bg-fm-elevated disabled:opacity-50"
-          >
-            Cancel
-          </button>
-        )}
+        <button
+          type="button"
+          aria-disabled={!canCancel}
+          onClick={cancel}
+          className="rounded-fm-btn border border-fm-border px-2.5 py-1 text-xs text-fm-text-secondary hover:bg-fm-elevated aria-disabled:cursor-default aria-disabled:opacity-50"
+        >
+          Cancel
+        </button>
       </div>
       <p
         role="status"

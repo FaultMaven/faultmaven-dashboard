@@ -83,7 +83,7 @@ describe('the driver changes them', () => {
 
   it('sends both values, and the second keeps its own while the first is off', async () => {
     put.mockResolvedValue(NONE);
-    const { onSaved } = show();
+    const { onSaved, rerender } = show();
     openPanel();
     fireEvent.click(useBox());
     expect(builtinBox()).toBeDisabled();
@@ -93,7 +93,17 @@ describe('the driver changes them', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith('case-1', NONE));
     expect(put).toHaveBeenCalledExactlyOnceWith('case-1', NONE);
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.getByTestId('case-runbook-status')).toHaveTextContent('Saved.');
+
+    // "Saved." stands beside the values that were saved, and no others: the
+    // next driver may change them while this page is open.
+    const status = screen.getByTestId('case-runbook-status');
+    const page = (values: typeof ALL) => (
+      <CaseRunbookField caseId="case-1" values={values} mayChange onSaved={onSaved} onCaseStale={vi.fn()} />
+    );
+    rerender(page(NONE));
+    expect(status).toHaveTextContent('Saved.');
+    rerender(page(OWN));
+    expect(status.textContent).toBe('');
   });
 
   it('hands over the values of the answer and nothing else of it', async () => {

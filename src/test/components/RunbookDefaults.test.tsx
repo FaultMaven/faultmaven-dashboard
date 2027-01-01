@@ -52,6 +52,20 @@ describe('what new cases start with', () => {
     expect(save()).toHaveAttribute('aria-disabled', 'true');
   });
 
+  it('Cancel puts the box back and keeps the focus', async () => {
+    read.mockResolvedValue(prefs(null, null));
+    render(<RunbookDefaults />);
+    await useBox();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(builtinBox());
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect(builtinBox()).toBeChecked();
+    expect(cancel).toHaveFocus();
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it('sends both when both changed', async () => {
     read.mockResolvedValue(prefs(null, null));
     put.mockResolvedValue(prefs(false, false));
