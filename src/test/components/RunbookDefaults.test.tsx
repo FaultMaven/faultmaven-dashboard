@@ -79,26 +79,6 @@ describe('what new cases start with', () => {
     expect(put).toHaveBeenCalledExactlyOnceWith({ use_runbooks: false, use_builtin_runbooks: false });
   });
 
-  it('a refused repeat of what is stored counts as saved; any other does not', async () => {
-    const refusal = new APIError('Duplicate request', 409, 'DUPLICATE_REQUEST', undefined, 9);
-    read.mockResolvedValue(prefs(null, null));
-    put.mockRejectedValue(refusal);
-    render(<RunbookDefaults />);
-    await useBox();
-    fireEvent.click(builtinBox());
-    await act(async () => {
-      fireEvent.click(save());
-    });
-    expect(screen.getByText('Not saved yet. Try again in 9 seconds.')).toBeInTheDocument();
-    expect(builtinBox()).not.toBeChecked();
-
-    read.mockResolvedValue(prefs(null, false));
-    await act(async () => {
-      fireEvent.click(save());
-    });
-    expect(screen.getByText('Saved.')).toBeInTheDocument();
-  });
-
   it('shows nothing when the preferences cannot be read', async () => {
     read.mockRejectedValue(new APIError('Not Found', 404));
     const { container } = render(<RunbookDefaults />);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getUserPreferences, saveUserPreferences, type UserPreferences } from '../lib/api';
-import { saveOrConfirm, type RunbookSwitches } from '../lib/runbookSwitches';
+import type { RunbookSwitches } from '../lib/runbookSwitches';
 import { RunbookSwitchesForm } from './RunbookSwitchesForm';
 
 /**
@@ -40,18 +40,11 @@ export function RunbookDefaults() {
   const save = async (next: RunbookSwitches) => {
     const keep = (key: keyof RunbookSwitches) =>
       next[key] === inForce[key] ? preferences[key] : next[key];
-    const body = {
-      use_runbooks: keep('use_runbooks'),
-      use_builtin_runbooks: keep('use_builtin_runbooks'),
-    };
     setPreferences(
-      await saveOrConfirm(
-        () => saveUserPreferences(body),
-        getUserPreferences,
-        (now) =>
-          now.use_runbooks === body.use_runbooks &&
-          now.use_builtin_runbooks === body.use_builtin_runbooks,
-      ),
+      await saveUserPreferences({
+        use_runbooks: keep('use_runbooks'),
+        use_builtin_runbooks: keep('use_builtin_runbooks'),
+      }),
     );
   };
 
