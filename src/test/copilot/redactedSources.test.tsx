@@ -67,7 +67,7 @@ describe('a redacted knowledge-base source, as the pinned panel renders it', () 
       />,
     );
 
-    expect(screen.getByText(/2 runbooks in context/)).toBeInTheDocument();
+    expect(screen.getByText(/Sources: 2 runbooks/)).toBeInTheDocument();
     expect(screen.getByText('Replica failover runbook')).toBeInTheDocument();
     expect(screen.getByText("A runbook you don't have access to")).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /open runbook/i })).toHaveLength(1);
