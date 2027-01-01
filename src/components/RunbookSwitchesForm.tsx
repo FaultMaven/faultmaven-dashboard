@@ -36,6 +36,7 @@ export function RunbookSwitchesForm({
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const noteId = useId();
+  const builtinNoteId = useId();
   const liveRef = useRef(true);
   useEffect(() => {
     liveRef.current = true;
@@ -81,7 +82,7 @@ export function RunbookSwitchesForm({
     onCancel?.();
   };
 
-  const box = (key: keyof RunbookSwitches, label: string, disabled: boolean) => (
+  const box = (key: keyof RunbookSwitches, label: string, disabled: boolean, describedBy: string) => (
     <label
       className={`flex items-start gap-3 text-sm ${
         disabled ? 'text-fm-text-tertiary' : 'cursor-pointer text-fm-text-primary'
@@ -92,7 +93,7 @@ export function RunbookSwitchesForm({
         checked={shown[key]}
         disabled={disabled}
         onChange={(e) => set(key, e.target.checked)}
-        aria-describedby={noteId}
+        aria-describedby={describedBy}
         className="mt-0.5 accent-fm-accent"
       />
       <span className="min-w-0">{label}</span>
@@ -101,8 +102,16 @@ export function RunbookSwitchesForm({
 
   return (
     <form onSubmit={(e) => void submit(e)} className="space-y-2">
-      {box('use_runbooks', useLabel, false)}
-      {box('use_builtin_runbooks', 'Include the built-in runbooks', !shown.use_runbooks)}
+      {box('use_runbooks', useLabel, false, noteId)}
+      {box(
+        'use_builtin_runbooks',
+        'Include the built-in runbooks',
+        !shown.use_runbooks,
+        `${builtinNoteId} ${noteId}`,
+      )}
+      <p id={builtinNoteId} className="pl-7 text-fm-xs text-fm-text-tertiary">
+        Not all of these have been reviewed yet.
+      </p>
       <p id={noteId} className="text-fm-xs text-fm-text-tertiary">
         {note}
       </p>
