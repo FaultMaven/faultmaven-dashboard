@@ -10,6 +10,7 @@ import { ConversationDock } from '../components/ConversationDock';
 import { TeamShareBadge } from '../components/TeamShareBadge';
 import { ShareCaseModal } from '../components/ShareCaseModal';
 import { CaseDriverField } from '../components/CaseDriverField';
+import { CaseRunbookField } from '../components/CaseRunbookField';
 import { CasePersonName } from '../components/CasePersonName';
 import { useAuth } from '../context/AuthContext';
 import { useTeamSharing } from '../hooks/useTeamSharing';
@@ -20,6 +21,7 @@ import { partyLabels, isCaseCreator, isCaseDriver } from '../lib/cases/driver';
 import { usePrefersExtensionForChat } from '../hooks/useChatSurface';
 import { getCaseDetail, fetchCaseMarkdown, logoutAuth } from '../lib/api';
 import { APIError } from '../lib/knowledge/errors';
+import type { RunbookSwitches } from '../lib/runbookSwitches';
 import type { CaseDetail, CaseSummary } from '../types/cases';
 
 /**
@@ -234,7 +236,16 @@ export default function CaseDetailPage() {
     },
     [loadCase]
   );
-  const handleDriverStale = useCallback(
+  // The runbook switches were saved: the same two steps, for the same reasons.
+  const handleRunbookUseSaved = useCallback(
+    (savedId: string, values: RunbookSwitches) => {
+      if (savedId !== routeCaseIdRef.current) return;
+      setCaseDetail((prev) => (prev && prev.case_id === savedId ? { ...prev, ...values } : prev));
+      void loadCase();
+    },
+    [loadCase]
+  );
+  const handleCaseStale = useCallback(
     (staleId: string) => {
       if (staleId === routeCaseIdRef.current) void loadCase();
     },
@@ -466,8 +477,17 @@ export default function CaseDetailPage() {
               sharedTeamIds={caseDetail.shared_team_ids}
               viewerId={viewerId}
               onReassigned={handleDriverReassigned}
-              onCaseStale={handleDriverStale}
+              onCaseStale={handleCaseStale}
               handOffWithheld={deleting}
+            />
+            {caseDetail.use_runbooks !== undefined && <span>&middot;</span>}
+            <CaseRunbookField
+              key={`runbooks-${caseDetail.case_id}`}
+              caseId={caseDetail.case_id}
+              values={caseDetail}
+              mayChange={isDriver && !caseDetail.is_terminal && !deleting}
+              onSaved={handleRunbookUseSaved}
+              onCaseStale={handleCaseStale}
             />
             <span>&middot;</span>
             <span>{turns} turn{turns !== 1 ? 's' : ''}</span>

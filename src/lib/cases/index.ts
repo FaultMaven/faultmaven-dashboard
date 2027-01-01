@@ -7,6 +7,7 @@ export {
   unshareCaseFromTeam,
   getDriverCandidates,
   reassignCaseDriver,
+  setCaseRunbookUse,
   getCaseMessages,
   getUploadedFiles,
   getUploadedFileDetails,

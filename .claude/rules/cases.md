@@ -218,6 +218,26 @@ none of it can change how the rest of the record renders.
   `src/test/components/CaseTabsRevision.test.tsx` and
   `src/test/components/IssueTab.test.tsx`.
 
+### The runbook switches (contract 19.14.0)
+
+A case says whether its investigation uses runbooks (`use_runbooks`) and whether
+that includes the built-in ones (`use_builtin_runbooks`). `CaseRunbookField`, in
+the meta row, shows every reader one line (`runbookUseLabel`).
+
+- **Never "your" on a case.** The investigation searches what the case's DRIVER
+  can read, and most readers of a shared case are not its driver. "Your" is right
+  only in the account menu (`RunbookDefaults`: what the account's new cases start
+  with).
+- "Change" is the driver's, on an open case that is not being deleted. A core
+  without the two keys gets no line.
+- **An explicit Save, in both places** (`RunbookSwitchesForm`). The server refuses a
+  body it took within the last seconds (409 `DUPLICATE_REQUEST`), so a write per
+  click would be refused on off, on, off. `saveOrConfirm` then reads what is
+  stored: equal to what was sent is saved; otherwise the form says when to try
+  again. Nothing is resent by itself.
+- A preference never saved is `null` and follows the deployment (`defaults`). Save
+  sends `null` for the box the user left alone; writing both would freeze it.
+
 ### Creator and driver (ADR-020)
 
 A case has a **creator** (`user_id`) and one **driver** (`driver_id`, always the

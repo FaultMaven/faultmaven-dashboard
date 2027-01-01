@@ -6,10 +6,14 @@ import { AccountMenu } from '../../components/AccountMenu';
 // The two things the menu depends on: who is signed in (stored state) and the
 // organization name (a request made only when the menu opens).
 vi.mock('../../context/AuthContext', () => ({ useAuth: vi.fn() }));
-vi.mock('../../lib/api', () => ({ getAccountProfile: vi.fn() }));
+vi.mock('../../lib/api', () => ({
+  getAccountProfile: vi.fn(),
+  getUserPreferences: vi.fn(),
+  saveUserPreferences: vi.fn(),
+}));
 
 import { useAuth } from '../../context/AuthContext';
-import { getAccountProfile } from '../../lib/api';
+import { getAccountProfile, getUserPreferences } from '../../lib/api';
 import { COPILOT_PRESENCE_ATTR } from '../../copilot/copilotCapability';
 import { COPILOT_STORE_URL } from '../../copilot/storeListing';
 import {
@@ -46,6 +50,28 @@ describe('AccountMenu', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetAccountProfile.mockResolvedValue(PROFILE);
+    vi.mocked(getUserPreferences).mockRejectedValue(new Error('not served'));
+  });
+
+  it('reads what new cases start with when it opens, and works without it', async () => {
+    const user = userEvent.setup();
+    renderMenu();
+    expect(getUserPreferences).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /^Account:/ }));
+    expect(getUserPreferences).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('region', { name: 'New cases' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Use the Copilot extension for chat' }),
+    ).toBeEnabled();
+
+    await user.keyboard('{Escape}');
+    vi.mocked(getUserPreferences).mockResolvedValue({
+      use_runbooks: null,
+      use_builtin_runbooks: null,
+      defaults: { use_runbooks: true, use_builtin_runbooks: true },
+    });
+    await user.click(screen.getByRole('button', { name: /^Account:/ }));
+    expect(await screen.findByRole('region', { name: 'New cases' })).toBeInTheDocument();
   });
 
   it('shows the signed-in account on the trigger without fetching anything', () => {

@@ -14,6 +14,9 @@ export {
 } from './auth';
 export type { AuthState, LogoutOutcome, AccountProfile, AccountOrganization } from './auth';
 
+export { getUserPreferences, saveUserPreferences } from './preferences';
+export type { UserPreferences } from './preferences';
+
 // Re-export everything from knowledge module
 export {
   uploadDocument,
@@ -67,6 +70,7 @@ export {
   unshareCaseFromTeam,
   getDriverCandidates,
   reassignCaseDriver,
+  setCaseRunbookUse,
   getCaseMessages,
   getUploadedFiles,
   getUploadedFileDetails,
