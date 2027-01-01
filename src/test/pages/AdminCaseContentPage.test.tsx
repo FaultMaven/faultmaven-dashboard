@@ -87,6 +87,8 @@ const caseDetail: CaseDetail = {
   solution_count: 0,
   is_terminal: false,
   escalated: false,
+  use_runbooks: true,
+  use_builtin_runbooks: true,
   resolved_at: null,
   closed_at: null,
   closure_reason: null,

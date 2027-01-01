@@ -88,6 +88,8 @@ function caseDetail(overrides: Partial<CaseDetail> = {}): CaseDetail {
     hypothesis_count: 1,
     solution_count: 0,
     escalated: false,
+    use_runbooks: true,
+    use_builtin_runbooks: true,
     ...overrides,
   };
 }
