@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { CaseArchivedContext, isArchivedRefusal } from '../lib/cases/archive';
 import type { CaseDetail, ProblemVerification, ServedOutcome } from '../types/cases';
 import { getCaseUI } from '../lib/api';
 import { closureMeaningFor } from '../lib/cases/closureReason';
@@ -56,6 +57,7 @@ function useJudgedStatement(
   const [read, setRead] = useState<
     { caseId: string; judged: JudgedStatement | null; stale: boolean } | null
   >(null);
+  const onArchived = useContext(CaseArchivedContext);
   useEffect(() => {
     if (!judged) return;
     let cancelled = false;
@@ -69,16 +71,17 @@ function useJudgedStatement(
           stale: false,
         });
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         // Nothing held: the tab still renders the case's description, and there
         // is nothing to surface. Something held: it stays, marked stale.
         if (cancelled) return;
         setRead((prev) => (prev && prev.caseId === caseId ? { ...prev, stale: true } : prev));
+        if (isArchivedRefusal(err)) onArchived();
       });
     return () => {
       cancelled = true;
     };
-  }, [caseId, judged, revision]);
+  }, [caseId, judged, revision, onArchived]);
   const mine = judged && read?.caseId === caseId ? read : null;
   return { judged: mine?.judged ?? null, stale: mine !== null && mine.judged !== null && mine.stale };
 }

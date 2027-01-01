@@ -62,6 +62,8 @@ export {
   listCases,
   getAdminCases,
   getCaseDetail,
+  getCaseRecord,
+  deleteCase,
   searchCases,
   shareCaseWithTeam,
   unshareCaseFromTeam,

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useContext, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -6,6 +6,7 @@ import rehypeHighlight from 'rehype-highlight';
 import { prepareMarkdown } from '../lib/markdownUtils';
 import { PreWithMermaid } from './MermaidDiagram';
 import { getCaseReports, getCaseReportDownloadUrl } from '../lib/api';
+import { CaseArchivedContext, isArchivedRefusal } from '../lib/cases/archive';
 import { makeAuthenticatedRequest } from '../lib/knowledge/client';
 import type { CaseReport, CaseDetail } from '../types/cases';
 import config from '../config';
@@ -70,6 +71,7 @@ export function ReportTab({ caseId, caseDetail, viewerIsCreator }: ReportTabProp
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const previewRef = useRef<HTMLDivElement>(null);
 
+  const onArchived = useContext(CaseArchivedContext);
   const isTerminal = caseDetail.is_terminal;
 
   useEffect(() => {
@@ -117,6 +119,7 @@ export function ReportTab({ caseId, caseDetail, viewerIsCreator }: ReportTabProp
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load reports');
+      if (isArchivedRefusal(err)) onArchived();
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -266,6 +269,7 @@ export function ReportTab({ caseId, caseDetail, viewerIsCreator }: ReportTabProp
                     const url = `${config.apiUrl}${getCaseReportDownloadUrl(caseId, selectedReport.report_id)}`;
                     const res = await makeAuthenticatedRequest(url);
                     if (!res.ok) {
+                      if (res.headers.get('x-error-code') === 'CASE_ARCHIVED') onArchived();
                       throw new Error(`Download failed (${res.status})`);
                     }
                     const blob = await res.blob();

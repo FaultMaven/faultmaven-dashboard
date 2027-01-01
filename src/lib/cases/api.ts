@@ -14,6 +14,7 @@ import type {
   CaseFilters,
   CaseMessage,
   CaseMessagesResponse,
+  CaseRecord,
   CaseReport,
   CaseUIResponse,
   CaseEvidenceListResponse,
@@ -116,6 +117,22 @@ export async function getCaseDetail(caseId: string): Promise<CaseDetail> {
   const response = await makeAuthenticatedRequest(`${CASES_BASE}/${caseId}`);
   await handleAPIResponse(response, 'Failed to get case');
   return response.json();
+}
+
+/**
+ * The record of an archived case. Anyone who may read the case may read it. 404
+ * `CASE_RECORD_NOT_FOUND`: the case is not archived (any more).
+ */
+export async function getCaseRecord(caseId: string): Promise<CaseRecord> {
+  const response = await makeAuthenticatedRequest(`${CASES_BASE}/${caseId}/record`);
+  await handleAPIResponse(response, 'Failed to get case record');
+  return response.json();
+}
+
+/** Delete a case for everyone. Creator-only; a case already gone answers 204 too. */
+export async function deleteCase(caseId: string): Promise<void> {
+  const response = await makeAuthenticatedRequest(`${CASES_BASE}/${caseId}`, { method: 'DELETE' });
+  await handleAPIResponse(response, 'Failed to delete case');
 }
 
 /** The narrowing `POST /cases/search` accepts alongside the query. */

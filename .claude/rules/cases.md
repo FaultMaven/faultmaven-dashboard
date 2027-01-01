@@ -6,6 +6,7 @@ paths:
   - "src/pages/AdminCaseListPage.tsx"
   - "src/pages/AdminCaseContentPage.tsx"
   - "src/components/Case*.tsx"
+  - "src/components/ArchivedCase.tsx"
   - "src/components/ConversationDock.tsx"
   - "src/components/TranscriptView.tsx"
   - "src/components/AdminCaseMetadataTable.tsx"
@@ -155,8 +156,8 @@ everybody who never gets a side panel (Firefox, managed browsers, self-hosted).
 Case header (title, description, state badge, stage cell when investigating,
 case ID, created date, creator, driver) + tabbed content + resolution notes
 (terminal cases only).
-**Export / Archive to Markdown** (ADR-018 D2) is a read-only, client-side
-download: `fetchCaseMarkdown` (`src/lib/cases/exportMarkdown.ts`) builds the
+**Export to Markdown** (ADR-018 D2), for a finished case that is not archived, is
+a read-only, client-side download: `fetchCaseMarkdown` (`src/lib/cases/exportMarkdown.ts`) builds the
 record and the page hands it to the browser as a `text/markdown` Blob — no
 state change on the server. Text from the case never goes in raw
 (`src/lib/cases/embedInMarkdown.ts`, #313): a user's message is `typed`, other
@@ -228,9 +229,9 @@ an unknown id:
 | Question | Predicate | What it gates |
 |---|---|---|
 | Is there a composer here? | `isCaseDriver` | the conversation surface (`isDriver` into `resolveCaseConversationLayout`), `CaseTabs readOnly`, `ConversationDock readOnly` |
-| Is there a Share button? | `isCaseCreator`, and the case not `deleting` | `canShare` (governance: share, unshare, delete — this page has no delete) |
+| Is there a Share button? | `isCaseCreator`, and the case neither `deleting` nor archived | `canShare` (governance: share, unshare, delete; an archived case keeps the last two, in `ArchivedCase`) |
 | Does the runbook banner link to the KB? | `isCaseCreator` | `CaseTabs viewerIsCreator` → `ReportTab` (the case's draft is the creator's, ADR-020 D6) |
-| Is there a "Change driver" control? | `mayReassignDriver` + a candidate other than the current driver, and the case not `deleting` | `CaseDriverField` (`handOffWithheld`) |
+| Is there a "Change driver" control? | `mayReassignDriver` + a candidate other than the current driver, and the case neither `deleting` nor archived | `CaseDriverField` (`handOffWithheld`) |
 
 - A creator who handed the case on reads it like any teammate until they take
   it back.
@@ -269,13 +270,15 @@ an unknown id:
   nothing**, by two guards: the field drops it once unmounted (it is keyed by
   case), and the page's handlers compare the case id against the ROUTE's
   (`routeCaseIdRef`) before applying or re-reading — a callback's own closure
-  would re-read the old case under the new URL. **409** `CASE_VERSION_CONFLICT`: says someone else
+  would re-read the old case under the new URL. **409** `CASE_ARCHIVED`: says so and
+  re-reads the case. **409** `CASE_VERSION_CONFLICT`: says someone else
   changed it, re-reads the case and the candidates. **422**: the candidate list
   was stale — re-reads it. **403 / 404**: no longer allowed — re-reads the case.
 - **A quiet re-read that answers 404 or 403 leaves the case** (#208): the viewer
   can no longer read it, so `loadCase` sets the page-level error and drops the
   case, as the initial load does. This holds for every quiet caller (a turn, a
-  hand-off, a refused hand-off, a share change). Any other failure (network,
+  hand-off, a refused hand-off, a share change); the read on return is the one
+  exception, and only while a live panel is on the page (below). Any other failure (network,
   5xx) keeps the page as it was: the action that triggered the re-read reports
   its own error. The error view replaces the whole page, unmounting whatever
   the user stood on (after a refused hand-off, the driver's name), so its
@@ -291,9 +294,42 @@ Bound by `src/test/pages/CaseDetailDriver.test.tsx`,
 `src/test/lib/cases/driver.test.ts` and
 `src/test/components/CaseTableParties.test.tsx`.
 
+### An archived case (contract 19.14.0, FaultMaven/faultmaven#3576)
+
+`CaseDetail.archive` set means read-only, in no list, and readable only through
+`GET /cases/{id}/record`. An older core sends neither `archive` nor `archives_at`,
+and then nothing below happens.
+
+- **The record replaces the page's body** (`ArchivedCase`): no tabs, dock,
+  composer, export or hand-off, `?tab=` ignored, and none of their requests. Its
+  text is a text node, never Markdown or HTML; the first 200,000 characters are
+  shown and "Download record" saves the whole text already read. 503: an error
+  with "Try again". 404: the case is read again, which shows it live (the
+  archiving was undone) or not found.
+- **Its creator keeps two writes**: "Remove" per team, and "Delete case". While
+  the case is also `deleting` the deleting notice shows, and neither is offered.
+- **No count, and not the description**: the server sends zeros and a fixed text.
+- ‼ **A live panel on the page is never replaced unasked.** It alone holds a
+  refused question, unsent text or a turn on its way. When a read finds the case
+  archived while this page has a panel mounted, hidden behind a collapsed dock
+  included, the tabs go and the panel stays, with "Open the record" in the header
+  (`panelKept`). The record opens from that button or the panel's own link, which
+  arrives as `onCaseChanged` (`byPanel`).
+- **The read on return**: the case is read again when the page is focused or
+  becomes visible, never beside another read of it and not under the Share
+  dialog. One `GET /cases/{id}`; the tabs follow `updated_at`, so an unchanged
+  case costs no more. An answer that would take a live panel away (somebody else
+  drives now, 404, 403) is left for the user's next act. A tab whose read answers
+  409 `CASE_ARCHIVED` has the page read the case too (`CaseArchivedContext`).
+- **The coming date** (`archives_at`, from 14 days ahead) stands in the header
+  card, in the package's words (`archivingNotice`).
+
+Bound by `src/test/pages/CaseDetailArchived.test.tsx`.
+
 ### Layout
 
-The root height is CONDITIONAL on `layout.viewportBounded`: `h-dvh min-h-[40rem]
+The root height is CONDITIONAL on `layout.viewportBounded` (an archived case's
+record has no composer and grows): `h-dvh min-h-[40rem]
 flex flex-col` when a composer is on the page, `min-h-screen` when none is.
 Never `h-screen` on the bounded branch: `vh` ignores mobile browser toolbars, so
 the bottom of the page ends up under them, and the `min-h-[40rem]` floor is what

@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageHeader } from '../components/PageHeader';
 import { CaseStateBadge } from '../components/CaseStateBadge';
 import { CaseStageCell } from '../components/CaseStageCell';
 import { caseTurnCount } from '../lib/cases/turnLabel';
 import { CASE_DELETING_NOTICE, nextDeletingReread } from '../lib/cases/deleting';
+import {
+  archivingNotice, caseArchivedNotice, CaseArchivedContext, isArchivedRefusal, OPEN_RECORD_LABEL, recordNotice,
+} from '../lib/cases/archive';
+import { ArchivedCase } from '../components/ArchivedCase';
 import { CaseTabs } from '../components/CaseTabs';
 import { ConversationDock } from '../components/ConversationDock';
 import { TeamShareBadge } from '../components/TeamShareBadge';
@@ -20,7 +24,8 @@ import { partyLabels, isCaseCreator, isCaseDriver } from '../lib/cases/driver';
 import { usePrefersExtensionForChat } from '../hooks/useChatSurface';
 import { getCaseDetail, fetchCaseMarkdown, logoutAuth } from '../lib/api';
 import { APIError } from '../lib/knowledge/errors';
-import type { CaseDetail, CaseSummary } from '../types/cases';
+import { saveText } from '../lib/ui/saveText';
+import type { CaseDetail, CaseSummary, ServedOutcome } from '../types/cases';
 
 /**
  * Did the server answer that this viewer cannot read the case? `GET
@@ -52,6 +57,7 @@ function CaseErrorMessage({ message }: { message: string }) {
 
 export default function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
+  const navigate = useNavigate();
   const { clearAuthState, authState } = useAuth();
   const { enabled: teamSharingEnabled, teams, teamsById } = useTeamSharing();
 
@@ -61,6 +67,11 @@ export default function CaseDetailPage() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  // The case whose live panel is on this page. What the panel holds (a refused
+  // question, unsent text, a turn on its way) is nowhere else, so when a read
+  // finds the case archived the record waits until the user asks for it.
+  const [panelCaseId, setPanelCaseId] = useState<string | null>(null);
 
   const dockFits = useDockFits();
   const prefersExtension = usePrefersExtensionForChat();
@@ -95,28 +106,50 @@ export default function CaseDetailPage() {
   // against this, never against the id its own closure captured.
   const routeCaseIdRef = useRef(caseId);
   routeCaseIdRef.current = caseId;
+  // No case at all once the page is left: a delete's answer must not navigate then.
+  useEffect(() => {
+    routeCaseIdRef.current = caseId;
+    return () => { routeCaseIdRef.current = undefined; };
+  }, [caseId]);
 
   // When the read whose answer the page shows was SENT: the deleting re-reads'
   // cap counts from the request that first saw `deleting`, request time included.
   const shownReadSentAtRef = useRef(0);
 
+  // Who sees a live panel on this page, or null. A read nobody asked for must not
+  // take the panel away with the text or the turn in it: an answer that would
+  // (somebody else drives now, or 404/403) is left for the user's next act.
+  const panelViewerRef = useRef<string | null>(null);
+  panelViewerRef.current = null;
+
+  // Whether the newest read of the case is still on its way.
+  const readingRef = useRef(false);
+
   const loadCase = useCallback(
-    async (opts: { withSpinner?: boolean } = {}) => {
-      if (!caseId) return;
+    // `byPanel`: the panel asked for this read, as "Open the record" does.
+    // `onReturn`: nobody asked; the user came back to the page.
+    async (opts: { withSpinner?: boolean; byPanel?: boolean; onReturn?: boolean } = {}) => {
+      // An answer that lands after the user moved on must not load its case here.
+      if (!caseId || caseId !== routeCaseIdRef.current) return;
       const reqId = ++reqIdRef.current;
+      readingRef.current = true;
       if (opts.withSpinner) {
         setLoading(true);
         // Reset the page-level error at the start of a fresh load; otherwise a
         // failure on one case poisoned every later navigation with a stale
         // error view even after a successful fetch.
         setError(null);
+        setPanelCaseId(null);
       }
       const sentAt = Date.now();
       try {
         const detail = await getCaseDetail(caseId);
         if (reqId !== reqIdRef.current) return; // superseded by a newer load
+        if (opts.onReturn && panelViewerRef.current && !isCaseDriver(detail, panelViewerRef.current)) return;
         shownReadSentAtRef.current = sentAt;
         setCaseDetail(detail);
+        // Never while a delete runs: the panel also asks when a question is refused for that.
+        if (opts.byPanel && detail.archive && !detail.deleting) setPanelCaseId(null);
       } catch (err) {
         if (reqId !== reqIdRef.current) return;
         // The initial load owns the page-level error (which swaps the whole
@@ -130,13 +163,17 @@ export default function CaseDetailPage() {
         // which is what the initial load's error view says. Keeping the stale
         // case on screen would offer a record, and a composer, for a case the
         // server now refuses (#208). Every quiet caller means the same thing by
-        // the re-read, so the rule lives here rather than in each of them.
-        if (opts.withSpinner || isCaseUnreadable(err)) {
+        // the re-read, so the rule lives here rather than in each of them; only
+        // the read on return leaves a live panel (`panelViewerRef`).
+        if (opts.withSpinner || (isCaseUnreadable(err) && !(opts.onReturn && panelViewerRef.current))) {
           setError(err instanceof Error ? err.message : 'Failed to load case');
           setCaseDetail(null);
         }
       } finally {
-        if (reqId === reqIdRef.current && opts.withSpinner) setLoading(false);
+        if (reqId === reqIdRef.current) {
+          readingRef.current = false;
+          if (opts.withSpinner) setLoading(false);
+        }
       }
     },
     [caseId]
@@ -155,15 +192,18 @@ export default function CaseDetailPage() {
   // (`caseDetail.case_id`, what both mounts receive), not the route param.
   const shownCaseId = caseDetail?.case_id;
   const deleting = caseDetail?.deleting === true;
+  const archive = caseDetail?.archive;
   // Closed, not just hidden: it must not reopen by itself when `deleting` clears.
-  if (deleting && showShareModal) setShowShareModal(false);
+  if ((deleting || archive) && showShareModal) setShowShareModal(false);
 
-  // What `deleting` withholds (Share, its modal) can unmount under the user's
-  // focus; it then moves to the notice, not to <body>. A ref cleanup runs before
-  // the node is removed, and reads the render being committed.
+  // What `deleting` or an archive withholds (Share, its modal, the panel) can
+  // unmount under the user's focus; it then moves to the notice, not to <body>. A
+  // ref cleanup runs before the node is removed, and reads the render being
+  // committed.
   const noticeRef = useRef<HTMLParagraphElement>(null);
-  const withholdingRef = useRef(deleting);
-  withholdingRef.current = deleting;
+  const withholding = deleting || !!archive;
+  const withholdingRef = useRef(withholding);
+  withholdingRef.current = withholding;
   const refocusOnWithhold = useCallback((el: HTMLElement | null) => {
     if (!el) return;
     return () => {
@@ -203,10 +243,34 @@ export default function CaseDetailPage() {
 
   const handleCaseChanged = useCallback(
     (changedId: string) => {
-      if (changedId === shownCaseId) void loadCase();
+      if (changedId === shownCaseId) void loadCase({ byPanel: true });
     },
     [shownCaseId, loadCase]
   );
+
+  const rereadCase = useCallback(() => loadCase(), [loadCase]);
+
+  // Coming back to the page reads the case again: it can have been archived, or
+  // that undone, meanwhile. One quiet GET, never beside another read of the case,
+  // and not under the Share dialog, whose words and choices a read would reset.
+  // The tabs and the panel follow `updated_at`, so an unchanged case costs no more.
+  const rereadOnReturn = shownCaseId !== undefined && shownCaseId === caseId && !showShareModal;
+  useEffect(() => {
+    if (!rereadOnReturn) return;
+    const onReturn = () => {
+      if (document.visibilityState !== 'hidden' && !readingRef.current) void loadCase({ onReturn: true });
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [rereadOnReturn, loadCase]);
+
+  const handleDeleted = (deletedId: string) => {
+    if (deletedId === routeCaseIdRef.current) navigate('/cases', { replace: true });
+  };
 
   // The driver changed (ADR-020 D4). Applied AT ONCE from the server's answer,
   // so the dock and the read-only state follow the new driver in this render
@@ -241,22 +305,18 @@ export default function CaseDetailPage() {
     [loadCase]
   );
 
-  // "Export / Archive to Markdown" (D2): a read-only client-side download of a
-  // self-contained case record. Not a mutation — the backend retention-archiving
-  // transition is a separate workstream (ADR-014).
+  // "Export to Markdown" (D2): a client-side download built from what the page can
+  // read. It changes nothing, and it is not the record of an archived case, which
+  // the server keeps (`ArchivedCase`).
   const handleExport = async () => {
     if (!caseDetail) return;
     setExporting(true);
     setExportError(null);
     try {
       const markdown = await fetchCaseMarkdown(caseDetail.case_id, caseDetail);
-      const blob = new Blob([markdown], { type: 'text/markdown' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `case_${caseDetail.case_id}.md`;
-      a.click();
-      URL.revokeObjectURL(a.href);
+      saveText(`case_${caseDetail.case_id}.md`, markdown, 'text/markdown');
     } catch (err) {
+      if (isArchivedRefusal(err)) void loadCase();
       setExportError(err instanceof Error ? err.message : 'Failed to export case');
     } finally {
       setExporting(false);
@@ -297,7 +357,7 @@ export default function CaseDetailPage() {
   // conversion as the case's `user_id`), so the Report tab links only the
   // creator to it (#262).
   const viewerIsCreator = isCaseCreator(caseDetail, viewerId);
-  const canShare = teamSharingEnabled && viewerIsCreator && !deleting;
+  const canShare = teamSharingEnabled && viewerIsCreator && !withholding;
 
   /**
    * Whether the person looking at this case DRIVES it (ADR-020).
@@ -324,6 +384,20 @@ export default function CaseDetailPage() {
     dockFits,
     dockOpen,
   });
+
+  const panelShown = layout.surface === 'dock' || layout.surface === 'tab-live';
+  if (panelShown && !archive && panelCaseId !== caseDetail.case_id) setPanelCaseId(caseDetail.case_id);
+  const panelOnPage = panelCaseId === caseDetail.case_id && (panelShown || layout.dockPresent);
+  if (panelOnPage) panelViewerRef.current = viewerId ?? null;
+  // The case is archived, and its panel stays until the user opens the record.
+  const panelKept = !!archive && panelOnPage;
+
+  const archivedNotice =
+    archive && (panelKept ? caseArchivedNotice(archive.archived_at) : recordNotice(archive.archived_at));
+  const notice = deleting ? CASE_DELETING_NOTICE : archivedNotice;
+  const comingNotice = withholding ? null : archivingNotice(caseDetail.archives_at, isDriver);
+  const outcome: ServedOutcome | null | undefined = caseDetail.outcome;
+  const closure = archive && outcome?.closure?.title ? outcome.closure : null;
 
   // Once, beside the other header derivations: the count and its plural have to
   // come from the same answer, or a later change that makes this non-pure
@@ -357,7 +431,7 @@ export default function CaseDetailPage() {
     <div
       data-testid="case-detail-root"
       className={`flex flex-col bg-fm-canvas ${
-        layout.viewportBounded ? 'h-dvh min-h-[40rem]' : 'min-h-screen'
+        layout.viewportBounded && (!archive || panelKept) ? 'h-dvh min-h-[40rem]' : 'min-h-screen'
       }`}
     >
       <PageHeader onLogout={handleLogout} />
@@ -379,7 +453,8 @@ export default function CaseDetailPage() {
               <h2 className="text-fm-heading font-bold text-fm-text-primary mb-1">
                 {caseDetail.title || 'Untitled Case'}
               </h2>
-              {caseDetail.description && (
+              {/* An archived case's is a fixed text of the server's. */}
+              {caseDetail.description && !archive && (
                 <p className="text-sm text-fm-text-secondary mb-2 line-clamp-2">
                   {caseDetail.description}
                 </p>
@@ -402,18 +477,25 @@ export default function CaseDetailPage() {
                 )}
                 <TeamShareBadge teamIds={caseDetail.shared_team_ids} teamsById={teamsById} />
               </div>
+              {closure && (
+                <div className="mt-2 text-sm text-fm-text-secondary">
+                  <p>{closure.title}</p>
+                  {closure.statement && <p>{closure.statement}</p>}
+                </div>
+              )}
               {/* The live region is always rendered, its sentence only while
-                  deleting: one inserted with text already in it is the case
-                  assistive technology announces least reliably. */}
+                  deleting or archived: one inserted with text already in it is
+                  the case assistive technology announces least reliably. */}
               <p
                 ref={noticeRef}
                 role="status"
                 tabIndex={-1}
                 data-testid="case-deleting-notice"
-                className={deleting ? 'mt-2 text-sm text-fm-text-secondary outline-none' : 'outline-none'}
+                className={notice ? 'mt-2 text-sm text-fm-text-secondary outline-none' : 'outline-none'}
               >
-                {deleting ? CASE_DELETING_NOTICE : ''}
+                {notice ?? ''}
               </p>
+              {comingNotice && <p className="mt-2 text-sm text-fm-text-secondary">{comingNotice}</p>}
             </div>
             <div className="flex-shrink-0 flex items-center gap-2">
               {canShare && (
@@ -425,8 +507,18 @@ export default function CaseDetailPage() {
                   Share
                 </button>
               )}
-              {caseDetail.is_terminal && (
+              {panelKept && (
                 <button
+                  ref={refocusOnWithhold}
+                  onClick={() => setPanelCaseId(null)}
+                  className="px-3 py-1.5 text-xs text-fm-text-secondary border border-fm-border rounded-fm-btn hover:text-fm-accent hover:border-fm-accent/40 hover:bg-fm-accent/10 transition-colors"
+                >
+                  {OPEN_RECORD_LABEL}
+                </button>
+              )}
+              {caseDetail.is_terminal && !archive && (
+                <button
+                  ref={refocusOnWithhold}
                   onClick={handleExport}
                   disabled={exporting}
                   title="Download a self-contained Markdown record of this case"
@@ -438,7 +530,7 @@ export default function CaseDetailPage() {
             </div>
           </div>
 
-          {exportError && (
+          {exportError && !archive && (
             <p className="mt-2 text-xs text-fm-critical">{exportError}</p>
           )}
 
@@ -467,10 +559,14 @@ export default function CaseDetailPage() {
               viewerId={viewerId}
               onReassigned={handleDriverReassigned}
               onCaseStale={handleDriverStale}
-              handOffWithheld={deleting}
+              handOffWithheld={withholding}
             />
-            <span>&middot;</span>
-            <span>{turns} turn{turns !== 1 ? 's' : ''}</span>
+            {!archive && (
+              <>
+                <span>&middot;</span>
+                <span>{turns} turn{turns !== 1 ? 's' : ''}</span>
+              </>
+            )}
           </div>
         </div>
 
@@ -483,33 +579,53 @@ export default function CaseDetailPage() {
             token inside a tab cannot push the dock off the side — a flex item
             refuses to shrink below its content without it, the same trap as
             `min-h-0` one axis over. */}
-        <div className="flex-1 min-h-0 flex gap-5 mb-5">
-          <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-fm-surface rounded-fm-card border border-fm-border p-5">
-            <CaseTabs
-              caseId={caseDetail.case_id}
-              caseDetail={caseDetail}
-              layout={layout}
-              readOnly={!isDriver}
-              viewerIsCreator={viewerIsCreator}
-              onCaseChanged={handleCaseChanged}
-            />
+        {archive && !panelKept ? (
+          <ArchivedCase
+            key={`${caseDetail.case_id} ${archive.archived_at}`}
+            caseId={caseDetail.case_id}
+            sharedTeamIds={caseDetail.shared_team_ids ?? []}
+            teamsById={teamsById}
+            viewerIsCreator={viewerIsCreator}
+            deleting={deleting}
+            onStale={rereadCase}
+            onDeleted={handleDeleted}
+            controlsRef={refocusOnWithhold}
+          />
+        ) : (
+          <div ref={refocusOnWithhold} className="flex-1 min-h-0 flex gap-5 mb-5">
+            <div
+              className={`flex-1 min-w-0 min-h-0 flex-col bg-fm-surface rounded-fm-card border border-fm-border p-5 ${
+                panelKept && layout.surface !== 'tab-live' ? 'hidden' : 'flex'
+              }`}
+            >
+              <CaseArchivedContext.Provider value={rereadCase}>
+                <CaseTabs
+                  caseId={caseDetail.case_id}
+                  caseDetail={caseDetail}
+                  layout={layout}
+                  readOnly={!isDriver}
+                  viewerIsCreator={viewerIsCreator}
+                  panelOnly={panelKept}
+                  onCaseChanged={handleCaseChanged}
+                />
+              </CaseArchivedContext.Provider>
+            </div>
+
+            {layout.dockPresent && (
+              <ConversationDock
+                caseId={caseDetail.case_id}
+                readOnly={!isDriver}
+                open={dockOpen}
+                onToggle={toggleDock}
+                onCaseChanged={handleCaseChanged}
+              />
+            )}
           </div>
-
-          {layout.dockPresent && (
-            <ConversationDock
-              caseId={caseDetail.case_id}
-              readOnly={!isDriver}
-              open={dockOpen}
-              onToggle={toggleDock}
-              onCaseChanged={handleCaseChanged}
-            />
-          )}
-        </div>
-
+        )}
       </main>
 
       <ShareCaseModal
-        isOpen={showShareModal && !deleting}
+        isOpen={showShareModal && !withholding}
         caseId={caseDetail.case_id}
         sharedTeamIds={caseDetail.shared_team_ids ?? []}
         teams={teams}

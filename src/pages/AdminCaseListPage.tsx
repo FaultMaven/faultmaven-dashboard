@@ -37,7 +37,7 @@ const SOURCE_OPTIONS: { value: CaseSource | undefined; label: string }[] = [
  * it came from:
  *
  * - **Own cases** open at `/cases/{id}` — the full experience, with the Issue /
- *   Report / Hypotheses / Evidence tabs, archive and annotate. Routing those
+ *   Report / Hypotheses / Evidence tabs and the conversation. Routing those
  *   through the operator view would strip all of it *and* write an
  *   operator-access audit row every time someone opened their own data: both a
  *   downgrade and a polluted trail.
