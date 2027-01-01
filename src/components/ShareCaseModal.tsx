@@ -1,4 +1,5 @@
 import { useEffect, useState, type Ref } from 'react';
+import { ARCHIVED_SHARE_TEXT, isArchivedRefusal } from '../lib/cases/archive';
 import { shareCaseWithTeam, unshareCaseFromTeam, type Team } from '../lib/api';
 
 interface ShareCaseModalProps {
@@ -67,10 +68,21 @@ export function ShareCaseModal({
       onChanged();
     } catch (err) {
       setShared(shared); // revert to the pre-toggle set
-      setError(err instanceof Error ? err.message : 'Failed to update share');
+      setError(
+        isArchivedRefusal(err)
+          ? ARCHIVED_SHARE_TEXT
+          : err instanceof Error ? err.message : 'Failed to update share',
+      );
     } finally {
       setBusyId(null);
     }
+  };
+
+  // Read again only now: the page closes this dialog once it knows that the case
+  // is archived, and the sentence with it.
+  const done = () => {
+    if (error === ARCHIVED_SHARE_TEXT) onChanged();
+    onClose();
   };
 
   return (
@@ -131,7 +143,7 @@ export function ShareCaseModal({
 
         <div className="flex justify-end pt-4">
           <button
-            onClick={onClose}
+            onClick={done}
             className="px-4 py-2 text-sm font-medium text-fm-text-secondary border border-fm-border rounded-fm-btn hover:bg-fm-elevated transition-colors"
           >
             Done

@@ -12,12 +12,11 @@ import type {
 } from '../../types/cases';
 
 /**
- * Client-side "Export / Archive to Markdown" (D2). Assembles a self-contained
- * Markdown record of a case — issue, transcript, hypotheses, evidence, and
- * resolution — from data the Dashboard can already read. This is a pure export
- * (no mutation): it is NOT the backend retention-archiving transition
- * (`state → archived`, cold storage), which is a separate design-first backend
- * workstream (see ADR-014).
+ * Client-side "Export to Markdown" (D2). Assembles a self-contained Markdown
+ * record of a case — issue, transcript, hypotheses, evidence, and resolution —
+ * from data the Dashboard can already read. This is a pure export (no mutation),
+ * and it is not the record of an archived case: the server writes and keeps that
+ * one (`components/ArchivedCase.tsx`), and answers none of these reads for it.
  */
 export interface CaseMarkdownInputs {
   caseDetail: CaseDetail;

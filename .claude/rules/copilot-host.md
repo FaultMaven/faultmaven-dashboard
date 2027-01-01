@@ -45,8 +45,9 @@ change reaches both or reaches neither.
 - **What the panel opens on is an ARGUMENT**, `initialCase` — `{ kind: 'new' }`
   or `{ kind: 'existing', caseId }` — never a storage write. A host writing the
   panel's own keys behind its back couples this app to a key name, an encoding
-  and a race it cannot see; two tests assert the only key this host writes is
-  `hasCompletedFirstRun`.
+  and a race it cannot see; two tests in `CopilotPanelMount.test.tsx` assert
+  that this host writes no key at all (`hasCompletedFirstRun` included: embedded
+  chrome skips the onboarding gate).
 - **`ApiTransport.clearSession` delegates** to the package's exported
   `clearPersistedSession`. Which keys a session occupies is the package's to
   know, and it is their single writer. A sign-out needs no list of them:
@@ -55,8 +56,8 @@ change reaches both or reaches neither.
 - **Import the package ENTRY only.** Deep subpaths resolve and are still off
   limits: they exist for the extension, which lives in the same repository as
   the package and can be updated in the same commit.
-- **`/contract`, `/turn-label`, `/mermaid-config`, `/deleting` and `/user-text` are the code
-  exceptions, each through ONE door per subject.** They carry the cross-repo names both
+- **`/contract`, `/turn-label`, `/mermaid-config`, `/deleting`, `/archive` and
+  `/user-text` are the code exceptions, each through ONE door per subject.** They carry the cross-repo names both
   repositories must agree on, and they are cheap (constants and two DOM
   readers, no panel). `advertisement.ts` owns the panel attribute and window
   messages; `copilotCapability.ts` owns the capability attribute, its tokens
@@ -66,6 +67,8 @@ change reaches both or reaches neither.
   is one global the embedded panel initializes too, so both pass the one
   object (fm#2119); `lib/cases/deleting.ts` the DELETING notice and re-read
   schedule, which the case page and the panel share (fm#2341);
+  `lib/cases/archive.ts` the ARCHIVE sentences both show, the coming date's and
+  its rule "due" included (fm#3576);
   `components/TranscriptView.tsx` the USER'S OWN MESSAGE — `UserText`, which shows
   it as typed in the panel and the read-only Transcript alike (#312). Nothing else may reach any of these subpaths, and no door
   may pull another's names — routing capabilities through `advertisement.ts`
@@ -84,7 +87,8 @@ change reaches both or reaches neither.
   took the chunk from 825,630 to 826,167 bytes (+537). The boundary test walks
   one hop — each door, matched by its package-root path, may re-export only
   its own zero-dependency leaves (`turn-label.ts`: `lib/state/turn-label` and
-  `lib/state/message-kind`; `deleting.ts`: `lib/cases/deleting`;
+  `lib/state/message-kind`; `deleting.ts`: `lib/cases/deleting`; `archive.ts`:
+  `lib/cases/archive`;
   `user-text.ts`: `shared/ui/components/UserText`), and a leaf
   reaches nothing but what the test lists for it.
 - **The one runtime import OF THE ENTRY is dynamic**, in

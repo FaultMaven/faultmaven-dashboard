@@ -136,7 +136,7 @@ export async function updateDocument(
 }
 
 /**
- * Delete (archive) a document from the knowledge base.
+ * Delete a document from the knowledge base.
  * Requires admin privileges on the backend.
  */
 export async function deleteDocument(documentId: string): Promise<void> {

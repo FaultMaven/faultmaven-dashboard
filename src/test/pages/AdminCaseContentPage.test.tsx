@@ -1,5 +1,6 @@
 import { render, screen, act, waitFor, fireEvent } from '@testing-library/react';
 import type { CaseDetail } from '../../types/cases';
+import { APIError } from '../../lib/knowledge/errors';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import AdminCaseContentPage from '../../pages/AdminCaseContentPage';
@@ -128,6 +129,18 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+it('an archived case: says so, offers no request and no retry, and sends no second read', async () => {
+  mockOpen.mockRejectedValue(new APIError('server text', 409, 'CASE_ARCHIVED'));
+  await act(async () => {
+    renderPage();
+  });
+  expect(screen.getByText('This case is archived. Its content cannot be opened here.')).toBeInTheDocument();
+  expect(screen.queryByText('server text')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /request access|retry/i })).not.toBeInTheDocument();
+  expect(mockOpen).toHaveBeenCalledTimes(1);
+  expect(mockTranscript).not.toHaveBeenCalled();
 });
 
 describe('AdminCaseContentPage — refused without a grant', () => {

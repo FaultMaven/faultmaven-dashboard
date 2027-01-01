@@ -71,6 +71,8 @@ const nonTsSources = import.meta.glob<string>(
  *    `deleting.ts` re-exports `lib/cases/deleting.ts`, which imports nothing. The
  *    case page and the panel show the same case being deleted, so they say one
  *    sentence on one schedule (faultmaven#2341);
+ *  - the ARCHIVE sentences and the rule "due", likewise: `archive.ts` re-exports
+ *    `lib/cases/archive.ts`, which imports nothing (faultmaven#3576);
  *  - the USER-TEXT component: the Transcript tab and the panel show the same
  *    message a user wrote, so one component renders both (faultmaven-dashboard#312).
  *    `user-text.ts` reaches React, which this app loads anyway, and one
@@ -82,7 +84,7 @@ const nonTsSources = import.meta.glob<string>(
  *    imports nothing, and the same measurement puts it at +196 bytes.
  */
 /** The `.ts` exceptions, which must be proven to reach nothing but their listed leaves. */
-const EXEMPT_MODULES = ['contract', 'turn-label', 'mermaid-config', 'deleting', 'user-text'] as const;
+const EXEMPT_MODULES = ['contract', 'turn-label', 'mermaid-config', 'deleting', 'archive', 'user-text'] as const;
 
 const DEEP_PATH_EXCEPTIONS = [
   `${PACKAGE}/styles/globals.css`,
@@ -96,6 +98,7 @@ const EXEMPT_DOORS: Record<string, string[]> = {
   'turn-label': ['../../lib/cases/turnLabel.ts'],
   'mermaid-config': ['../../components/MermaidDiagram.tsx'],
   deleting: ['../../lib/cases/deleting.ts'],
+  archive: ['../../lib/cases/archive.ts'],
   'user-text': ['../../components/TranscriptView.tsx'],
 };
 
@@ -346,6 +349,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
         '/node_modules/@faultmaven/copilot-ui/turn-label.ts',
         '/node_modules/@faultmaven/copilot-ui/mermaid-config.ts',
         '/node_modules/@faultmaven/copilot-ui/deleting.ts',
+        '/node_modules/@faultmaven/copilot-ui/archive.ts',
         '/node_modules/@faultmaven/copilot-ui/user-text.ts',
       ],
       { query: '?raw', import: 'default', eager: true },
@@ -372,6 +376,8 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
         '/node_modules/@faultmaven/copilot-ui/lib/state/message-kind.ts',
         '/node_modules/@faultmaven/copilot-ui/deleting.ts',
         '/node_modules/@faultmaven/copilot-ui/lib/cases/deleting.ts',
+        '/node_modules/@faultmaven/copilot-ui/archive.ts',
+        '/node_modules/@faultmaven/copilot-ui/lib/cases/archive.ts',
         '/node_modules/@faultmaven/copilot-ui/user-text.ts',
         '/node_modules/@faultmaven/copilot-ui/shared/ui/components/UserText.tsx',
         '/node_modules/@faultmaven/copilot-ui/lib/utils/user-text.ts',
@@ -382,7 +388,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
 
     // Fail closed: a renamed or moved module must break this rather than make
     // every assertion below vacuous.
-    expect(files.length).toBe(10);
+    expect(files.length).toBe(12);
 
     // Each DOOR, by its package-root path, and the import-free leaves (asserted
     // here) it may re-export. A LEAF, or a door reaching another's leaf, fails:
@@ -392,6 +398,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
       'turn-label': ['./lib/state/turn-label', './lib/state/message-kind'],
       'mermaid-config': [],
       deleting: ['./lib/cases/deleting'],
+      archive: ['./lib/cases/archive'],
       'user-text': ['./shared/ui/components/UserText'],
     };
     // The one leaf that is not import-free: a component, so React, and its splitter.

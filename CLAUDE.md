@@ -91,7 +91,7 @@ src/
 ├── components/              # Shared UI. Cases: CaseTabs (Transcript/Issue/Report/Hypotheses/Evidence — the
 │   │                        #   last two are inline here), ConversationDock, CasePanelMount, TranscriptView,
 │   │                        #   CaseTable, CaseStageCell, CaseStateBadge, CaseFiltersBar, AdminCaseMetadataTable,
-│   │                        #   CaseDriverField, CasePersonName, BreakGlassRequestDialog, ReportTab, IssueTab.
+│   │                        #   CaseDriverField, CasePersonName, ArchivedCase, BreakGlassRequestDialog, ReportTab, IssueTab.
 │   │                        #   KB: DocumentCard, DocumentList,
 │   │                        #   DraftEditor, UploadModal, UploadZone, CreateRunbookForm, ConvertUpload.
 │   │                        #   Header: PageHeader, CopilotEntry, AccountMenu.
@@ -109,7 +109,7 @@ src/
 │   ├── auth/                # AuthManager, devLogin/ssoExchange/logoutAuth, landing.ts, hostedLoginUrl,
 │   │                        #   ssoErrors, crossTab, lnaDiagnosis
 │   ├── cases/               # Cases API + conversationSurface.ts (the one rule), driver.ts (creator/driver),
-│   │                        #   dockPreference.ts, dateRange.ts, dateColumn.ts, turnLabel.ts, exportMarkdown.ts,
+│   │                        #   dockPreference.ts, dateRange.ts, dateColumn.ts, turnLabel.ts, archive.ts, exportMarkdown.ts,
 │   │                        #   embedInMarkdown.ts, closureReason.ts
 │   ├── breakGlass/          # Operator break-glass API (grants + audited content/transcript open)
 │   ├── teams/               # Teams + invitations client (api.ts) and refusal-slug copy (copy.ts)
@@ -241,6 +241,10 @@ never one.
   independently, so the Dashboard can run ahead of its core). Lists show Creator and Driver by display name, a short id only
   when the name is absent; the Dashboard lists every case its user can READ (no
   `access=write` — that is the extension's list).
+- **An archived case** (`CaseDetail.archive`) shows its record as plain text in
+  place of the tabs and the dock (`ArchivedCase`), and the page sends none of
+  their reads. A live panel already on the page stays until the user opens the
+  record.
 - `?tab=` (`?tab=report`, `?tab=issue`) is the cross-frontend linking contract
   with the Copilot: the URL wins when it names a visible tab, and a value the
   strip cannot honour is cleared from the URL (`replace`), never silently
@@ -261,10 +265,10 @@ Detail: `.claude/rules/cases.md`.
 
 - Import `@faultmaven/copilot-ui` by its ENTRY only, and the entry only
   dynamically, in `src/copilot/CopilotPanelMount.tsx`. The `/contract`,
-  `/turn-label`, `/mermaid-config`, `/deleting` and `/user-text` subpaths are the exceptions,
+  `/turn-label`, `/mermaid-config`, `/deleting`, `/archive` and `/user-text` subpaths are the exceptions,
   each through one door (`advertisement.ts`, `copilotCapability.ts`,
   `lib/cases/turnLabel.ts`, `components/MermaidDiagram.tsx`,
-  `lib/cases/deleting.ts`, `components/TranscriptView.tsx`);
+  `lib/cases/deleting.ts`, `lib/cases/archive.ts`, `components/TranscriptView.tsx`);
   `src/test/copilot/packageImportBoundary.test.ts` enforces it.
 - The chat-surface preference (`src/lib/copilot/chatSurfacePreference.ts`)
   defaults OFF and is never set by detection. It governs the interactive

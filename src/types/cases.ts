@@ -292,6 +292,9 @@ export type RelatedHypothesis = components['schemas']['RelatedHypothesis'];
 export type EvidenceDetails = components['schemas']['EvidenceDetailsResponse'];
 export type CaseEvidenceListResponse = components['schemas']['CaseEvidenceListResponse'];
 
+/** An archived case's text (`GET /cases/{id}/record`): plain text, never Markdown or HTML. */
+export type CaseRecord = components['schemas']['CaseRecord'];
+
 // ==================== Reports ====================
 
 export type CaseReport = components['schemas']['CaseReport'];
