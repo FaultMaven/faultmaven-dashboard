@@ -132,6 +132,8 @@ const ARCHIVED = {
   ...LIVE,
   description: FIXED_DESCRIPTION,
   evidence_count: 0,
+  use_runbooks: true,
+  use_builtin_runbooks: true,
   archive: { archived_at: ARCHIVED_AT },
   archives_at: null,
 };
@@ -260,7 +262,7 @@ describe('an archived case is opened', () => {
     expect(composer()).toBeNull();
     expect(screen.queryByText(FIXED_DESCRIPTION)).not.toBeInTheDocument();
     expect(screen.queryByText(/\d+ turns?$/)).not.toBeInTheDocument();
-    for (const gone of ['Transcript', 'Issue', 'Report', 'Evidence', 'Share', 'Export to Markdown', 'Change driver', 'Open the record']) {
+    for (const gone of ['Transcript', 'Issue', 'Report', 'Evidence', 'Share', 'Export to Markdown', 'Change driver', 'Change runbook use', 'Open the record']) {
       expect(screen.queryByRole('button', { name: gone }), gone).not.toBeInTheDocument();
     }
   });

@@ -6,6 +6,7 @@ import { usePrefersExtensionForChat } from '../hooks/useChatSurface';
 import { useCopilotPresence } from '../hooks/useCopilotPresence';
 import { setPrefersExtensionForChat } from '../lib/copilot/chatSurfacePreference';
 import { COPILOT_STORE_URL } from '../copilot/storeListing';
+import { RunbookDefaults } from './RunbookDefaults';
 
 interface AccountMenuProps {
   onLogout: () => void;
@@ -343,6 +344,8 @@ export function AccountMenu({ onLogout }: AccountMenuProps) {
               )}
             </p>
           </div>
+
+          <RunbookDefaults />
 
           <div className="border-t border-fm-border p-1">
             <button

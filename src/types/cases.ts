@@ -204,6 +204,9 @@ export type CaseDriverCandidateList = components['schemas']['CaseDriverCandidate
 /** The `PUT /cases/{id}/driver` body. */
 export type CaseDriverUpdateRequest = components['schemas']['CaseDriverUpdateRequest'];
 
+/** Which runbooks a case's investigation may search: the `PUT /cases/{id}/runbook-use` body and answer. */
+export type CaseRunbookUse = components['schemas']['CaseRunbookUse'];
+
 // ==================== Frontend-only request / filter shapes ====================
 // (no generated counterpart — these are dashboard query/write bags)
 
