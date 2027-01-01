@@ -49,7 +49,9 @@ change reaches both or reaches neither.
   `hasCompletedFirstRun`.
 - **`ApiTransport.clearSession` delegates** to the package's exported
   `clearPersistedSession`. Which keys a session occupies is the package's to
-  know, and it is their single writer.
+  know, and it is their single writer. A sign-out needs no list of them:
+  `AuthManager.clearAuthState` removes the panel's whole namespace, on every
+  page (`src/lib/copilot/panelStorage.ts`).
 - **Import the package ENTRY only.** Deep subpaths resolve and are still off
   limits: they exist for the extension, which lives in the same repository as
   the package and can be updated in the same commit.

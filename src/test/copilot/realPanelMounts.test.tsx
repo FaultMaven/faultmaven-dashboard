@@ -13,7 +13,8 @@ import CopilotPanel, {
   type WiredHost,
 } from '@faultmaven/copilot-ui';
 import { MemoryRouter } from 'react-router-dom';
-import { PANEL_STORAGE_NAMESPACE, createWebHostCapabilities } from '../../copilot/webHost';
+import { createWebHostCapabilities } from '../../copilot/webHost';
+import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
 import { resetPageSingletonsForTests } from '../../copilot/pageSingletons';
 import type { WebSession } from '../../copilot/webSession';
 import type { components } from '../../types/api.generated';

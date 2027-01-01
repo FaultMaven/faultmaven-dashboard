@@ -112,7 +112,7 @@ vi.mock('../../config', () => ({
 import { CaseTabs } from '../../components/CaseTabs';
 import { LAYOUTS } from '../support/caseConversationLayout';
 import type { CaseConversationLayout } from '../../lib/cases/conversationSurface';
-import { PANEL_STORAGE_NAMESPACE } from '../../copilot/webHost';
+import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
 
 const CASE: CaseDetail = {
   case_id: 'case-1',

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 
 // NO mock of '@faultmaven/copilot-ui'. The purge under test is the package's.
-import { PANEL_STORAGE_NAMESPACE } from '../../copilot/webHost';
+import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
 
 /**
  * Sign-out and unmount, at the same instant, through the real mount.

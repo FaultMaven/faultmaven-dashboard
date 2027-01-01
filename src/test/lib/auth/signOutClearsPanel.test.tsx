@@ -1,0 +1,174 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+
+vi.mock('../../../config', () => ({ default: { apiUrl: 'https://api.example.com', inputLimits: {} } }));
+
+// The app's `window.browser.storage`, over `localStorage`, as `main.tsx` installs it.
+import '../../../lib/storage';
+import { ProtectedRoute } from '../../../components/ProtectedRoute';
+import { AuthProvider } from '../../../context/AuthContext';
+import { AuthManager, authManager } from '../../../lib/auth/AuthManager';
+import { AUTH_STATE_STORAGE_KEY as ROW } from '../../../lib/auth/crossTab';
+import { readDockCollapsed, writeDockCollapsed } from '../../../lib/cases/dockPreference';
+import TeamsPage from '../../../pages/TeamsPage';
+import { OTHER_AUTH_STATE, STANDALONE_AUTH_CONFIG, TEST_AUTH_STATE } from '../../support/authFixtures';
+
+/**
+ * Signing out removes what the chat panel stored, with no panel mounted
+ * (faultmaven#3681): the REAL AuthManager over the REAL storage adapter.
+ */
+
+// Spelled out, not imported: what is in people's browsers does not follow a rename.
+const PANEL_KEYS = ['conversationTitles', 'conversations', 'pinnedCases', 'sessionId'].map((k) => `fm.copilot.${k}`);
+const panelKeys = () => Object.keys(localStorage).filter((k) => k.startsWith('fm.copilot.')).sort();
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  for (const key of PANEL_KEYS) localStorage.setItem(key, '{"case-1":"Checkout is slow"}');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** A signed-in tab, and what its listeners found stored when they were told. */
+async function signedIn(state = TEST_AUTH_STATE) {
+  const manager = new AuthManager();
+  await manager.saveAuthState(state);
+  const seen: string[][] = [];
+  manager.onAuthCleared(() => seen.push(panelKeys()));
+  return { manager, seen };
+}
+
+describe('a sign-out with no panel mounted', () => {
+  it('Sign out on the Teams page leaves nothing of the panel in the browser', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/auth/config')) return json(STANDALONE_AUTH_CONFIG);
+      if (pathname.endsWith('/auth/logout')) return json({ all_sessions_ended: true });
+      return pathname.endsWith('/teams') || pathname.endsWith('/invitations') ? json([]) : json({});
+    }));
+    await authManager.saveAuthState(TEST_AUTH_STATE);
+    render(
+      <MemoryRouter initialEntries={['/teams']}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<p>login page</p>} />
+            <Route path="/teams" element={<ProtectedRoute><TeamsPage /></ProtectedRoute>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Account: Ada L' }));
+    expect(panelKeys()).toEqual(PANEL_KEYS);
+
+    fireEvent.click(screen.getByRole('button', { name: /sign out|log ?out/i }));
+
+    expect(await screen.findByText('login page')).toBeInTheDocument();
+    expect(panelKeys()).toEqual([]);
+    expect(localStorage.getItem(ROW)).toBeNull();
+  });
+
+  it('is done before the listeners are told, and touches no key of anyone else', async () => {
+    const { manager, seen } = await signedIn();
+    writeDockCollapsed(true);
+    const others = ['faultmaven_chatSurface', 'fm.copilotish', 'fm_other', 'theme'];
+    for (const key of others) localStorage.setItem(key, 'kept');
+
+    await manager.clearAuthState();
+
+    expect(seen).toEqual([[]]);
+    expect(readDockCollapsed()).toBe(true);
+    expect(Object.keys(localStorage).sort()).toEqual(['faultmaven_caseDockCollapsed', ...others].sort());
+  });
+
+  it('a session the server refuses to renew removes it too', async () => {
+    const { manager, seen } = await signedIn({ ...TEST_AUTH_STATE, expires_at: Date.now() - 1000 });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 401 })));
+
+    expect(await manager.getAccessToken()).toBeNull();
+
+    expect(seen).toEqual([[]]);
+  });
+});
+
+describe('whose data it is', () => {
+  it("another account's stored session keeps its keys, and the listeners are still told", async () => {
+    const { manager, seen } = await signedIn();
+    localStorage.setItem(ROW, JSON.stringify(OTHER_AUTH_STATE));
+
+    await manager.clearAuthState();
+
+    expect(seen).toEqual([PANEL_KEYS]);
+    expect(panelKeys()).toEqual(PANEL_KEYS);
+    expect(JSON.parse(localStorage.getItem(ROW)!)).toEqual(OTHER_AUTH_STATE);
+  });
+
+  it('a row that cannot be read is no other account’s: the keys go', async () => {
+    const { manager, seen } = await signedIn();
+    const read = vi.spyOn(window.browser!.storage.local, 'get').mockRejectedValue(new Error('storage hiccup'));
+
+    await manager.clearAuthState();
+
+    expect(seen).toEqual([[]]);
+    // One read, one answer: for the row and for the keys.
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['signs out', null], ['signs another account in', JSON.stringify(OTHER_AUTH_STATE)]])(
+    'when another tab %s, this tab removes nothing',
+    async (_name, newValue) => {
+      const { manager, seen } = await signedIn();
+      const stop = manager.watchCrossTabAuthChanges();
+
+      window.dispatchEvent(new StorageEvent('storage', { key: ROW, newValue }));
+      stop();
+
+      expect(seen).toEqual([PANEL_KEYS]);
+      expect(panelKeys()).toEqual(PANEL_KEYS);
+    },
+  );
+});
+
+describe('a localStorage that fails', () => {
+  it('one key that cannot be removed does not keep the others', async () => {
+    const { manager, seen } = await signedIn();
+    const removeItem = (key: string) => {
+      if (key === PANEL_KEYS[0]) throw new DOMException('refused', 'SecurityError');
+      Reflect.deleteProperty(real, key);
+    };
+    const real = localStorage;
+    vi.stubGlobal('localStorage', new Proxy(real, {
+      get: (target, prop) => (prop === 'removeItem' ? removeItem : (Reflect.get(target, prop) as unknown)),
+    }));
+
+    await manager.clearAuthState();
+
+    expect(seen).toEqual([[PANEL_KEYS[0]]]);
+  });
+
+  it.each([
+    ['blocked', { get: () => { throw new DOMException('blocked', 'SecurityError'); } }],
+    ['missing', { value: undefined }],
+  ])('a %s localStorage does not stop the sign-out', async (_name, descriptor) => {
+    const { manager } = await signedIn();
+    const told = vi.fn();
+    manager.onAuthCleared(told);
+    const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')!;
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, ...descriptor });
+    try {
+      await expect(manager.clearAuthState()).resolves.toBeUndefined();
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', real);
+    }
+
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+});

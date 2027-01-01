@@ -91,7 +91,7 @@ vi.mock('../../config', () => ({
 }));
 
 import CopilotPanelMount from '../../copilot/CopilotPanelMount';
-import { PANEL_STORAGE_NAMESPACE } from '../../copilot/webHost';
+import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
 import {
   DASHBOARD_PANEL_MESSAGE,
   DASHBOARD_PANEL_WITHDRAWN_MESSAGE,

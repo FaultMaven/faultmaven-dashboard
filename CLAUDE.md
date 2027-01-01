@@ -117,7 +117,8 @@ src/
 │   ├── knowledge/           # KB client, conversion, writePolicy, submissionKey (one Idempotency-Key per
 │   │                        #   upload or conversion), types (+ narrowing guards)
 │   ├── llm/ users/ meta/    # LLM config, user management, /meta/capabilities clients
-│   ├── copilot/             # chatSurfacePreference.ts — the per-browser-profile chat-surface preference
+│   ├── copilot/             # chatSurfacePreference.ts — the per-browser-profile chat-surface preference;
+│   │                        #   panelStorage.ts — the panel's localStorage namespace and its removal at sign-out
 │   ├── access.ts            # Route/nav predicates: canManageUsers, canManageConsole, canUseTeams,
 │   │                        #   canViewAllCases, canManageLlmConfig
 │   ├── storage.ts           # window.browser.storage polyfill + the `faultmaven_`-prefixed localStorage codec

@@ -5,13 +5,13 @@ vi.mock('../../config', () => ({
 }));
 
 import {
-  PANEL_STORAGE_NAMESPACE,
   WEB_HOST_PAGE_CAPTURE,
   createWebHostCapabilities,
   createWebHostEndpoints,
   createWebHostNavigation,
   createWebHostStore,
 } from '../../copilot/webHost';
+import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
 import { COPILOT_STORE_URL } from '../../copilot/storeListing';
 
 /**

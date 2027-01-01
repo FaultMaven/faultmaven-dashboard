@@ -5,6 +5,7 @@ import type { AuthState } from './types';
 import type { components } from '../../types/api.generated';
 import { isSafeLogoutUrl } from './logoutUrl';
 import { decodeCrossTabAuthState, subscribeCrossTabAuthState } from './crossTab';
+import { removePanelStorage } from '../copilot/panelStorage';
 
 // Refresh the access token this long before it actually expires so an in-flight
 // request never races the expiry boundary.
@@ -895,7 +896,9 @@ export class AuthManager {
    */
   async clearAuthState(): Promise<void> {
     const browser = getBrowserStorage();
-    if (browser?.storage && !this.belongsToAnotherUser(await this.readStoredState())) {
+    // Read once: one answer for the row and for the panel's data below.
+    const anotherUsersSession = this.belongsToAnotherUser(await this.readStoredState());
+    if (browser?.storage && !anotherUsersSession) {
       await browser.storage.local.remove(['authState']);
     }
     // Also drop the bridge copy so a dashboard logout / definitive refresh
@@ -918,6 +921,9 @@ export class AuthManager {
     } catch {
       // localStorage unavailable/blocked — non-fatal.
     }
+    // What the chat panel stored for this account. Here, because a panel that
+    // is not mounted removes nothing, and most pages mount none (faultmaven#3681).
+    if (!anotherUsersSession) removePanelStorage();
     this.endThisTabsSession();
   }
 
