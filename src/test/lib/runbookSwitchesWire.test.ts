@@ -5,12 +5,10 @@ vi.mock('../../lib/auth/AuthManager', () => ({
 }));
 
 import { getUserPreferences, saveUserPreferences, setCaseRunbookUse } from '../../lib/api';
-import { saveFailureMessage } from '../../lib/runbookSwitches';
 
 const fetchMock = vi.fn();
 
-const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(body), { status, headers });
+const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
 function sent() {
   const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit | undefined];
@@ -50,13 +48,5 @@ describe('the requests the switches send', () => {
     fetchMock.mockResolvedValue(answer(200, { ...values, defaults: values }));
     await expect(getUserPreferences()).resolves.toMatchObject({ defaults: values });
     expect(sent()).toMatchObject({ path: '/api/v1/auth/me/preferences', method: 'GET' });
-  });
-
-  it('a refused repeat says when to try again, from the response headers', async () => {
-    fetchMock.mockResolvedValue(
-      answer(409, { detail: 'dup' }, { 'x-error-code': 'DUPLICATE_REQUEST', 'Retry-After': '17' }),
-    );
-    const refusal = await setCaseRunbookUse('c', values).catch((e: unknown) => e);
-    expect(saveFailureMessage(refusal)).toBe('Not saved yet. Try again in 17 seconds.');
   });
 });

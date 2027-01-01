@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { saveFailureMessage, type RunbookSwitches } from '../lib/runbookSwitches';
+import type { RunbookSwitches } from '../lib/runbookSwitches';
 
 interface RunbookSwitchesFormProps {
   /** The values in force. A box the user has not touched follows them. */
@@ -18,8 +18,8 @@ interface RunbookSwitchesFormProps {
 /**
  * The two runbook switches with an explicit Save.
  *
- * Save, not a write per click: turning a switch off and on again would send a
- * body the server took moments ago, which it refuses (`saveOrConfirm`).
+ * Save, not a write per click: the two values are one choice, and a case's
+ * investigation reads them at its next message.
  *
  * The second box has no effect while the first is off, so it is disabled then.
  * It keeps its value, and the value is sent.
@@ -67,7 +67,7 @@ export function RunbookSwitchesForm({
       setStatus({ text: 'Saved.', tone: 'info' });
     } catch (err) {
       if (onRefused?.(err) || !liveRef.current) return;
-      setStatus({ text: saveFailureMessage(err), tone: 'error' });
+      setStatus({ text: err instanceof Error ? err.message : 'Could not save.', tone: 'error' });
     } finally {
       if (liveRef.current) setBusy(false);
     }

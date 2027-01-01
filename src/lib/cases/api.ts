@@ -291,8 +291,8 @@ export async function reassignCaseDriver(caseId: string, driverId: string): Prom
  * on: `PUT /cases/{id}/runbook-use`. Both values are sent.
  *
  * The driver's, on an open case. Refusals: 403 (not the driver), 404, and 409
- * with a code (`CASE_TERMINAL`, `CASE_ARCHIVED`, `CASE_DELETE_IN_PROGRESS`,
- * `CASE_VERSION_CONFLICT`, or `DUPLICATE_REQUEST` for a body it took moments ago).
+ * with a code (`CASE_TERMINAL`, `CASE_ARCHIVED`, `CASE_DELETE_IN_PROGRESS` or
+ * `CASE_VERSION_CONFLICT`).
  */
 export async function setCaseRunbookUse(
   caseId: string,

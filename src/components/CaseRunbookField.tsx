@@ -1,12 +1,7 @@
 import { useCallback, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { getCaseDetail, setCaseRunbookUse } from '../lib/api';
+import { setCaseRunbookUse } from '../lib/api';
 import { APIError } from '../lib/knowledge/errors';
-import {
-  runbookUseLabel,
-  sameSwitches,
-  saveOrConfirm,
-  type RunbookSwitches,
-} from '../lib/runbookSwitches';
+import { runbookUseLabel, sameSwitches, type RunbookSwitches } from '../lib/runbookSwitches';
 import { RunbookSwitchesForm } from './RunbookSwitchesForm';
 
 interface CaseRunbookFieldProps {
@@ -41,6 +36,16 @@ function staleRefusal(err: unknown): string | null | undefined {
     default:
       return undefined;
   }
+}
+
+const EDGE_GAP = 8;
+
+/** Move the panel left as far as it would otherwise run past the window's edge. */
+function keepInView(el: HTMLDivElement | null) {
+  if (!el) return;
+  const limit = document.documentElement.clientWidth - EDGE_GAP;
+  const over = el.getBoundingClientRect().right - limit;
+  if (over > 0) el.style.left = `${-over}px`;
 }
 
 /**
@@ -96,20 +101,12 @@ export function CaseRunbookField({
     savingRef.current = true;
     let saved: RunbookSwitches;
     try {
-      saved = await saveOrConfirm<RunbookSwitches>(
-        () => setCaseRunbookUse(caseId, next),
-        () => getCaseDetail(caseId),
-        (now) => sameSwitches(now, next),
-      );
+      saved = await setCaseRunbookUse(caseId, next);
     } finally {
       savingRef.current = false;
     }
-    const inForce: RunbookSwitches = {
-      use_runbooks: saved.use_runbooks,
-      use_builtin_runbooks: saved.use_builtin_runbooks,
-    };
-    onSaved(caseId, inForce);
-    setSavedValues(inForce);
+    onSaved(caseId, saved);
+    setSavedValues(saved);
     close();
   };
 
@@ -163,6 +160,7 @@ export function CaseRunbookField({
           </button>
           {open && (
             <div
+              ref={keepInView}
               id={panelId}
               role="group"
               aria-label="Runbooks in this investigation"

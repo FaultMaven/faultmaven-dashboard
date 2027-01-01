@@ -1,15 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../lib/api', () => ({ getCaseDetail: vi.fn(), setCaseRunbookUse: vi.fn() }));
+vi.mock('../../lib/api', () => ({ setCaseRunbookUse: vi.fn() }));
 
 import { CaseRunbookField } from '../../components/CaseRunbookField';
-import { getCaseDetail, setCaseRunbookUse } from '../../lib/api';
+import { setCaseRunbookUse } from '../../lib/api';
 import { APIError } from '../../lib/knowledge/errors';
-import type { CaseDetail } from '../../types/cases';
 
 const put = vi.mocked(setCaseRunbookUse);
-const read = vi.mocked(getCaseDetail);
 
 const ALL = { use_runbooks: true, use_builtin_runbooks: true };
 const OWN = { use_runbooks: true, use_builtin_runbooks: false };
@@ -36,8 +34,6 @@ const useBox = () => screen.getByRole('checkbox', { name: 'Use runbooks in this 
 const builtinBox = () => screen.getByRole('checkbox', { name: 'Include the built-in runbooks' });
 const save = () => screen.getByRole('button', { name: /^Sav/ });
 const openPanel = () => fireEvent.click(change()!);
-const duplicate = (retryAfter?: number) =>
-  new APIError('Duplicate request', 409, 'DUPLICATE_REQUEST', undefined, retryAfter);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -62,7 +58,6 @@ describe('what every reader sees', () => {
   it('says nothing on a core that does not send the two values', () => {
     const { container } = show({ values: {} });
     expect(container).toBeEmptyDOMElement();
-    expect(read).not.toHaveBeenCalled();
   });
 });
 
@@ -104,16 +99,6 @@ describe('the driver changes them', () => {
     expect(status).toHaveTextContent('Saved.');
     rerender(page(OWN));
     expect(status.textContent).toBe('');
-  });
-
-  it('hands over the values of the answer and nothing else of it', async () => {
-    put.mockRejectedValue(duplicate(20));
-    read.mockResolvedValue({ case_id: 'case-1', title: 'T', ...OWN } as unknown as CaseDetail);
-    const { onSaved } = show();
-    openPanel();
-    fireEvent.click(builtinBox());
-    fireEvent.click(save());
-    await waitFor(() => expect(onSaved).toHaveBeenCalledExactlyOnceWith('case-1', OWN));
   });
 
   it('Cancel puts the boxes back', () => {
@@ -208,24 +193,22 @@ describe('a refusal', () => {
     expect(save()).toHaveAttribute('aria-disabled', 'false');
     expect(onCaseStale).not.toHaveBeenCalled();
   });
+});
 
-  it.each([
-    [12, 'Not saved yet. Try again in 12 seconds.'],
-    [1, 'Not saved yet. Try again in 1 second.'],
-    [undefined, 'Not saved yet. Try again in a moment.'],
-  ])('a repeat that is not what is stored is not saved (wait %s)', async (wait, words) => {
-    read.mockResolvedValue({ case_id: 'case-1', ...ALL } as unknown as CaseDetail);
-    const { onSaved } = await refusedWith(duplicate(wait));
-    expect(screen.getByText(words)).toBeInTheDocument();
-    expect(builtinBox()).not.toBeChecked();
-    expect(put).toHaveBeenCalledTimes(1);
-    expect(onSaved).not.toHaveBeenCalled();
-  });
+describe('the panel near the edge of a narrow window', () => {
+  const openAt = (right: number) => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(390);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ right } as DOMRect);
+    show();
+    openPanel();
+    const { left } = screen.getByRole('group', { name: 'Runbooks in this investigation' }).style;
+    vi.restoreAllMocks();
+    return left;
+  };
 
-  it('a repeat whose stored values cannot be read is not called saved', async () => {
-    read.mockRejectedValue(new Error('offline'));
-    const { onSaved } = await refusedWith(duplicate(5));
-    expect(screen.getByText('Not saved yet. Try again in 5 seconds.')).toBeInTheDocument();
-    expect(onSaved).not.toHaveBeenCalled();
+  it('moves left by what would be cut off, and stays put when it fits', () => {
+    expect(openAt(415)).toBe('-33px');
+    cleanup();
+    expect(openAt(380)).toBe('');
   });
 });
