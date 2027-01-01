@@ -15,6 +15,7 @@ import type {
   CaseMessage,
   CaseMessagesResponse,
   CaseReport,
+  CaseRunbookUse,
   CaseUIResponse,
   CaseEvidenceListResponse,
   EvidenceDetails,
@@ -282,6 +283,30 @@ export async function reassignCaseDriver(caseId: string, driverId: string): Prom
     }
   );
   await handleAPIResponse(response, 'Failed to change who drives this case');
+  return response.json();
+}
+
+/**
+ * Set which runbooks this case's investigation may search, from its next turn
+ * on: `PUT /cases/{id}/runbook-use`. Both values are sent.
+ *
+ * The driver's, on an open case. Refusals: 403 (not the driver), 404, and 409
+ * with a code (`CASE_TERMINAL`, `CASE_ARCHIVED`, `CASE_DELETE_IN_PROGRESS`,
+ * `CASE_VERSION_CONFLICT`, or `DUPLICATE_REQUEST` for a body it took moments ago).
+ */
+export async function setCaseRunbookUse(
+  caseId: string,
+  body: CaseRunbookUse
+): Promise<CaseRunbookUse> {
+  const response = await makeAuthenticatedRequest(
+    `${CASES_BASE}/${encodeURIComponent(caseId)}/runbook-use`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }
+  );
+  await handleAPIResponse(response, 'Failed to change which runbooks this case uses');
   return response.json();
 }
 
