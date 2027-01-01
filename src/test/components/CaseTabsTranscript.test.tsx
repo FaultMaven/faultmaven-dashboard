@@ -139,6 +139,8 @@ const CASE: CaseDetail = {
   hypothesis_count: 0,
   solution_count: 0,
   escalated: false,
+  use_runbooks: true,
+  use_builtin_runbooks: true,
 };
 
 /**

@@ -568,6 +568,8 @@ describe('a dock turn refused while a delete of its case runs (faultmaven-dashbo
     hypothesis_count: 0,
     solution_count: 0,
     escalated: false,
+    use_runbooks: true,
+    use_builtin_runbooks: true,
   };
   /** The same case as the panel's header reads it (`GET /cases/{id}/ui`). */
   const CASE_UI: components['schemas']['CaseUIResponse_Investigating'] = {
@@ -701,6 +703,8 @@ describe('the dock’s Case Closed card for a case closed mitigation_sufficient 
     hypothesis_count: 1,
     solution_count: 0,
     escalated: false,
+    use_runbooks: true,
+    use_builtin_runbooks: true,
   };
   /**
    * The terminal `/ui` read as core's `case_ui_adapter.py` serves a CLOSED case: the resolved
