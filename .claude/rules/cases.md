@@ -230,11 +230,9 @@ the meta row, shows every reader one line (`runbookUseLabel`).
   with).
 - "Change" is the driver's, on an open case that is not being deleted. A core
   without the two keys gets no line.
-- **An explicit Save, in both places** (`RunbookSwitchesForm`). The server refuses a
-  body it took within the last seconds (409 `DUPLICATE_REQUEST`), so a write per
-  click would be refused on off, on, off. `saveOrConfirm` then reads what is
-  stored: equal to what was sent is saved; otherwise the form says when to try
-  again. Nothing is resent by itself.
+- **An explicit Save, in both places** (`RunbookSwitchesForm`). The server's 409
+  `DUPLICATE_REQUEST` for a repeated body does not reach these writes: it needs an
+  `X-Session-Id`, which they do not carry.
 - A preference never saved is `null` and follows the deployment (`defaults`). Save
   sends `null` for the box the user left alone; writing both would freeze it.
 
