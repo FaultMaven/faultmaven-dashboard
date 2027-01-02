@@ -133,7 +133,7 @@ export default function CaseDetailPage() {
 
   // The user asked for the record. Whichever read of the case answers last settles it.
   const recordAskedRef = useRef(false);
-  // The panel said that this case changed. Kept until the case is read, by whichever read.
+  // The panel told of a change of this case. The next read that settles clears it, a failed one too.
   const panelToldRef = useRef(false);
 
   // Whether the newest read of the case is still on its way.
@@ -168,11 +168,12 @@ export default function CaseDetailPage() {
       // archived case no answer that would move or remove it (404/403, or a live case laid
       // out otherwise) is taken, whoever started the read; beside a live one, none to the
       // read on return or to "Open the record". The page then says so, but for a return to
-      // a live case. The exception: a 404 once the panel told of a change is taken, as the
-      // panel by itself closes a case that is gone.
+      // a live case. The exception, beside an archived case: a 404 to the read that the
+      // panel's word of a change started, or to the one that superseded it, is taken, as
+      // the panel by itself closes a case that is gone.
       const { archived, goesWith } = panelRef.current!;
-      const told = panelToldRef.current && failure instanceof APIError && failure.statusCode === 404;
-      if (detail || unreadable) panelToldRef.current = false;
+      const told = archived && panelToldRef.current && failure instanceof APIError && failure.statusCode === 404;
+      panelToldRef.current = false;
       const guarded = !opts.withSpinner && !told && (archived || opts.onReturn || asked);
       if (guarded && (detail || unreadable) && goesWith(detail ?? null)) {
         if (archived || asked) setNote(detail ? 'live' : 'gone');

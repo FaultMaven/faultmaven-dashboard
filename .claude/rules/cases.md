@@ -328,8 +328,8 @@ and then nothing below happens.
   the case is also `deleting` the deleting notice shows, and neither is offered.
 - **No count, and not the description**: the server sends zeros and a fixed text.
 - ‼ **The panel of an archived case goes only by "Open the record"**, a reload, or
-  once the panel itself found the case gone. It alone holds a refused question, unsent
-  text or a turn on its way. When a read finds the case archived under a rendered one,
+  a 404 to the read that the panel's own word started (below). It alone holds a refused
+  question, unsent text or a turn on its way. When a read finds the case archived under a rendered one,
   hidden behind a collapsed dock included, the tabs go and the panel stays WHERE IT
   STANDS, whatever the width, the chat preference or the driver say by now
   (`resolveCasePage`, which holds the table; the panel reports its place,
@@ -340,10 +340,11 @@ and then nothing below happens.
   one it does not take the page says so (`KEPT_TEXT`: `live`, `gone`), but for a return
   to a live case, until an answer is taken; a later failure does not replace the
   sentence. After `gone` the re-reads of a running delete end.
-- **A 404 after `onCaseChanged` is taken**: the not-found page. The panel closes a case
-  that its own read finds gone, and then tells of it. The word of the panel stands
-  until a read says what the case is, whichever read that is (`panelToldRef`). A 403 is
-  not taken: the panel keeps its text.
+- **Beside an archived case, a 404 to the read that `onCaseChanged` started is taken**, or
+  to one that superseded it before it settled: the not-found page. The panel closes a
+  case that its own read finds gone, and then tells of it. Every read that settles
+  clears its word (`panelToldRef`), a failed one too. A 403 is not taken: the panel
+  keeps its text. Beside a live case the word changes nothing.
 - **"Open the record"**, the page's button or the panel's link (`onOpenRecord`), reads
   the case and shows the record if the answer has `archive`. Every answer and every
   failure ends the asking. Never `onCaseChanged`, which only reads again. What was

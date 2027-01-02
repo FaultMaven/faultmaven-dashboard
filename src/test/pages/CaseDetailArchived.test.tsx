@@ -814,12 +814,6 @@ describe('archived while its panel is on the page', () => {
       on(CASE, refusal(404, 'CASE_NOT_FOUND'));
       await act(() => vi.advanceTimersByTimeAsync(2_000));
     }],
-    ['answers 500, and 404 to the timer', async () => {
-      on(CASE, refusal(500, 'X'));
-      await changed();
-      on(CASE, refusal(404, 'CASE_NOT_FOUND'));
-      await act(() => vi.advanceTimersByTimeAsync(2_000));
-    }],
   ])('the panel tells of a change, and the case %s: the not-found page', async (_what, then) => {
     await archivedUnderText('wide', DELETING);
     await then();
@@ -827,11 +821,55 @@ describe('archived while its panel is on the page', () => {
     expect(composer()).toBeNull();
   });
 
-  it('a change the page has read is over: a 404 to the timer later leaves the text', async () => {
+  it.each([
+    ['the case', { body: DELETING }],
+    ['a 5xx', refusal(500, 'X')],
+    ['a 403', refusal(403, 'FORBIDDEN')],
+  ])('the panel tells of a change, and its read is answered with %s: a 404 later leaves the text', async (what, answer) => {
     await archivedUnderText('wide', DELETING);
+    on(CASE, answer);
     await changed();
     on(CASE, refusal(404, 'CASE_NOT_FOUND'));
+    // After a 403 the timer has ended already.
+    await (what === 'a 403' ? comeBack() : act(() => vi.advanceTimersByTimeAsync(2_000)));
+    textStays(GONE);
+    await comeBack();
+    textStays(GONE);
+    const reads = count(CASE);
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(count(CASE)).toBe(reads);
+  });
+
+  it('a live case: the panel tells of a change, its read fails, and the case is gone as the user comes back: the text stays', async () => {
+    await open();
+    on(CASE, refusal(500, 'X'));
+    await changed();
+    fireEvent.change(composer()!, { target: { value: 'half a question' } });
+    on(CASE, refusal(404, 'CASE_NOT_FOUND'));
+    await comeBack();
+    expect(composer()).toHaveValue('half a question');
+    expect(screen.queryByRole('link', { name: '← Back to Cases' })).not.toBeInTheDocument();
+  });
+
+  it('the panel tells of a change of another case open in it: nothing is read, and a 404 later leaves the text', async () => {
+    await archivedUnderText('wide', DELETING);
+    const reads = count(CASE);
+    act(() => panel.onCaseChanged!('case-2'));
+    await settle();
+    expect(count(CASE)).toBe(reads);
+    on(CASE, refusal(404, 'CASE_NOT_FOUND'));
     await act(() => vi.advanceTimersByTimeAsync(2_000));
+    textStays(GONE);
+  });
+
+  it('a live case: "Open the record" supersedes the read of a change, and is answered 404: the text stays', async () => {
+    await open();
+    fireEvent.change(composer()!, { target: { value: 'half a question' } });
+    on(CASE, () => new Promise(() => {}));
+    await changed();
+    on(CASE, refusal(404, 'CASE_NOT_FOUND'));
+    act(() => panel.onOpenRecord!('case-1'));
+    await settle();
     textStays(GONE);
   });
 
