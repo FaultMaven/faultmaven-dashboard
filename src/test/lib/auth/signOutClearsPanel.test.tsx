@@ -7,10 +7,12 @@ vi.mock('../../../config', () => ({ default: { apiUrl: 'https://api.example.com'
 // The app's `window.browser.storage`, over `localStorage`, as `main.tsx` installs it.
 import '../../../lib/storage';
 import { ProtectedRoute } from '../../../components/ProtectedRoute';
-import { AuthProvider } from '../../../context/AuthContext';
+import { AuthProvider, useAuth } from '../../../context/AuthContext';
 import { AuthManager, authManager } from '../../../lib/auth/AuthManager';
 import { AUTH_STATE_STORAGE_KEY as ROW } from '../../../lib/auth/crossTab';
 import { readDockCollapsed, writeDockCollapsed } from '../../../lib/cases/dockPreference';
+import LoginPage from '../../../pages/LoginPage';
+import SSOCallbackPage from '../../../pages/SSOCallbackPage';
 import TeamsPage from '../../../pages/TeamsPage';
 import { OTHER_AUTH_STATE, STANDALONE_AUTH_CONFIG, TEST_AUTH_STATE } from '../../support/authFixtures';
 
@@ -150,6 +152,64 @@ describe('whose data it is', () => {
       expect(panelKeys()).toEqual(PANEL_KEYS);
     },
   );
+});
+
+describe('another account signs in where one is signed in', () => {
+  const BOB = OTHER_AUTH_STATE.user;
+  const tokens = { access_token: 'tok-bob', refresh_token: 'r-bob', expires_in: 900, session_id: 's-bob', user: BOB };
+  function Page({ named }: { named: string }) {
+    const { loading, authState } = useAuth();
+    renders.push(loading ? 'loading' : (authState?.user.user_id ?? 'nobody'));
+    return <p>{named}</p>;
+  }
+  let renders: string[] = [];
+
+  it.each([
+    ['the login page', '/login', () => {
+      fireEvent.change(screen.getByLabelText(/username/i), { target: { value: 'bob' } });
+      fireEvent.click(screen.getByRole('button', { name: /^(sign|log) ?in$/i }));
+    }],
+    ['the single sign-on callback', '/auth/sso/callback?code=c1', () => {}],
+  ])('through %s: the former leaves, the sign-in stands, and it goes where it was to', async (_name, path, submit) => {
+    renders = [];
+    await authManager.saveAuthState(TEST_AUTH_STATE);
+    sessionStorage.setItem('oauth_redirect_after_login', '/auth/authorize?client_id=ext');
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const { pathname } = new URL(String(input));
+      if (pathname.endsWith('/auth/config')) return json(STANDALONE_AUTH_CONFIG);
+      return /dev-login|exchange/.test(pathname) ? json(tokens) : json({});
+    }));
+    const told: unknown[] = [];
+    const stop = authManager.onAuthCleared((leaving) => {
+      // What a listener can read: the data gone, nobody signed in here, Bob not stored yet.
+      const row = JSON.parse(localStorage.getItem(ROW)!) as typeof TEST_AUTH_STATE;
+      told.push([leaving, panelKeys(), row.user.user_id, authManager.holdsSessionFor('u1'), authManager.holdsSessionFor('u2')]);
+    });
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AuthProvider>
+          <Page named="shell" />
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/auth/sso/callback" element={<SSOCallbackPage />} />
+            <Route path="/auth/authorize" element={<ProtectedRoute><p>consent</p></ProtectedRoute>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    if (path === '/login') await screen.findByLabelText(/username/i);
+    submit();
+    expect(await screen.findByText('consent')).toBeInTheDocument();
+    stop();
+    const [[leaving, keys, row, alice, bob], ...more] = told as [string, string[], string, Promise<boolean>, Promise<boolean>][];
+    expect([leaving, keys, row, more]).toEqual(['u1', [], 'u1', []]);
+    await expect(Promise.all([alice, bob])).resolves.toEqual([false, false]);
+    // No render says signed out between the two.
+    expect([...new Set(renders)].join()).toMatch(/^loading,(u1,)?u2$/);
+    expect(authManager.isSigningOut()).toBe(false);
+    await expect(authManager.peekAccessToken()).resolves.toBe('tok-bob');
+    expect(panelKeys()).toEqual([]);
+  });
 });
 
 describe('a localStorage that fails', () => {

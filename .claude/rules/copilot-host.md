@@ -51,13 +51,17 @@ change reaches both or reaches neither.
 - **`ApiTransport.clearSession` delegates** to the package's exported
   `clearPersistedSession`. Which keys a session occupies is the package's to
   know, and it is their single writer. A sign-out needs no list of them:
-  `AuthManager.clearAuthState` removes the panel's whole namespace, on every
-  page (`src/lib/copilot/panelStorage.ts`).
-- **A page that loaded the package tells it of every sign-out**, panel mounted or
-  not: `tellOfSignOuts` (`src/copilot/pageSingletons.ts`), one `onAuthCleared`
-  subscription per page, set as the package is asked for, so a sign-out during
-  the load counts. `onAuthCleared` carries the id of the account that left.
-  The package and `clearAuthState` may remove in either order. What is stored is
+  `AuthManager` removes the panel's whole namespace, on every page
+  (`src/lib/copilot/panelStorage.ts`), and so it does when another account signs
+  in with no sign-out before it.
+- **No mount clears the transport.** The next one replaces it. Clearing it took a
+  later mount's, and a question still being sent as its panel closes needs it.
+- **A page that loaded the package tells it of every account that leaves**, by a
+  sign-out or by another one's sign-in, panel mounted or not: `tellOfSignOuts`
+  (`src/copilot/pageSingletons.ts`), one `onAuthCleared` subscription per page,
+  set as the package is asked for, so a sign-out during the load counts.
+  `onAuthCleared` carries the id of the account that left.
+  The package and `AuthManager` may remove in either order. What is stored is
   one account's: the package claims it, and asks `HostSession.signedInUser()`
   first, where `null` means signed out and removes data, so an unreadable session
   rejects.

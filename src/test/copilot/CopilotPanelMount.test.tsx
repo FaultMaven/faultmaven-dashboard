@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { ApiTransport, InitialCase, WiredHost } from '@faultmaven/copilot-ui';
@@ -14,19 +14,9 @@ import type { ApiTransport, InitialCase, WiredHost } from '@faultmaven/copilot-u
 
 const setHostStore = vi.fn();
 const setHostEndpoints = vi.fn();
-let currentTransport: ApiTransport | undefined;
-const setApiTransport = vi.fn((t: ApiTransport) => {
-  currentTransport = t;
-});
+const setApiTransport = vi.fn<(t: ApiTransport) => void>();
 const clearPersistedSession = vi.fn().mockResolvedValue(undefined);
 const clearApiTransport = vi.fn();
-/**
- * Real enough to exercise the identity guard in the cleanup: the mount clears
- * the transport only while the one installed is still the CURRENT one, so a
- * stub that returned nothing would take the "cannot compare" branch and never
- * test the guard at all.
- */
-const getApiTransport = vi.fn(() => currentTransport);
 const clearHostEndpoints = vi.fn();
 const clearHostStore = vi.fn();
 let lastHost: WiredHost | null = null;
@@ -48,7 +38,6 @@ vi.mock('@faultmaven/copilot-ui', () => ({
   SessionSwitchedError: SessionSwitchedErrorStub,
   CredentialUnavailableError: CredentialUnavailableErrorStub,
   clearApiTransport,
-  getApiTransport,
   clearHostEndpoints,
   clearHostStore,
   CopilotPanel: ({
@@ -296,52 +285,20 @@ describe('CopilotPanelMount', () => {
     );
   });
 
-  it('clears ONLY the transport when it unmounts', async () => {
-    // The transport closes over this mount's credential, so a later mount must
-    // not inherit it. The store and the endpoints describe the PAGE — its
-    // localStorage and its build config — and are never cleared: the shell
-    // unmounts the panel on sign-out while the package's purge of that user's
-    // data is still running, and pulling the store out from under it made every
-    // step throw and left the residue behind.
+  it('clears nothing when it unmounts', async () => {
+    // The store and the endpoints describe the PAGE: pulling the store out from under
+    // the package's purge at a sign-out left the residue behind. The transport is
+    // replaced by the next mount, never cleared: what a mount clears can be a later
+    // one's. With the real package: signOutOfThePage.test.tsx.
     const { unmount } = mount(NEW_INVESTIGATION);
     await screen.findByTestId('shared-copilot-ui');
 
     unmount();
-
-    await waitFor(() => {
-      expect(clearApiTransport).toHaveBeenCalledTimes(1);
-    });
-    expect(clearHostEndpoints).not.toHaveBeenCalled();
-    expect(clearHostStore).not.toHaveBeenCalled();
-  });
-
-  it('does NOT clear a transport a LATER mount has already installed', async () => {
-    // The panel now moves between two mount points without the page unmounting
-    // — crossing the dock's width breakpoint swaps it between the dock and the
-    // Transcript tab (ADR-018 D2). The outgoing mount's cleanup clears the
-    // transport ASYNCHRONOUSLY, so it can land after the incoming mount has
-    // installed its own; an unguarded clear would delete the LIVE one and leave
-    // the surviving panel unable to make a single request, silently.
-    const { unmount } = mount(NEW_INVESTIGATION);
-    await screen.findByTestId('shared-copilot-ui');
-    expect(setApiTransport).toHaveBeenCalledTimes(1);
-
-    // A second mount wins the singleton before the first one's cleanup runs.
-    // A distinct object is the whole point: the guard compares by identity.
-    const later: ApiTransport = {
-      baseUrl: async () => 'https://api.faultmaven.ai',
-      accessToken: async () => 'tok-later',
-      sessionId: async () => null,
-      clearSession: async () => {},
-      onUnauthorized: () => 'ended',
-    };
-    setApiTransport(later);
-
-    unmount();
-    await waitFor(() => expect(getApiTransport).toHaveBeenCalled());
+    await act(() => new Promise((r) => setTimeout(r, 0)));
 
     expect(clearApiTransport).not.toHaveBeenCalled();
-    expect(getApiTransport()).toBe(later);
+    expect(clearHostEndpoints).not.toHaveBeenCalled();
+    expect(clearHostStore).not.toHaveBeenCalled();
   });
 
   it('advertises the panel to the extension once it has mounted', async () => {

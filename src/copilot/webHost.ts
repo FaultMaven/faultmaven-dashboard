@@ -44,9 +44,9 @@ function safeLocalStorage(): Storage | null {
  * cases, titles, the conversation cache — and a person who closes a tab and
  * comes back expects it, exactly as the extension's `storage.local` survives a
  * side-panel teardown. It is one account's: the package records whose, and
- * removes another's before it reads. A sign-out removes all of it, on every page
- * (`AuthManager.clearAuthState`), and a page that loaded the package tells it
- * (`pageSingletons.ts`), so nothing it still holds in memory is stored again.
+ * removes another's before it reads. A sign-out, and another account's sign-in,
+ * remove all of it on every page (`AuthManager`), and a page that loaded the package
+ * tells it (`pageSingletons.ts`), so it stores nothing it still holds in memory.
  *
  * ABSENT KEYS ARE OMITTED, not returned as `undefined` entries. `useDataRecovery`
  * distinguishes "no conversations cached" from "an empty cache" by key presence,
@@ -91,8 +91,9 @@ export function createWebHostStore(namespace: string = PANEL_STORAGE_NAMESPACE):
           // data. The contract asks for a rejection here. Not yet: the package
           // awaits the open case's pointer uncaught as a new case lands, so a full
           // store would leave an empty case and the question unsent.
-          // Between accounts that is safe: the package reads the stored owner before
-          // each write and drops it unless it is its own, so a refused owner stores less.
+          // Between accounts: the package drops a write while the stored owner is not its
+          // own. A save in another browser process that passed that check can still land
+          // after the next account's claim, until the package closes it (faultmaven#3681).
         }
       }
     },

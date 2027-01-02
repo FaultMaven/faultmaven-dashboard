@@ -73,7 +73,7 @@ async function loadScopes(): Promise<void> {
  * cached scopes process-wide and never evicted them, so after a logout +
  * different-user login the new user briefly saw the previous user's publishable
  * scopes. This is wired to AuthManager's auth-cleared event (logout / refresh
- * hard-fail) and called explicitly on a fresh login.
+ * hard-fail / another account's login) and called explicitly on a fresh login.
  */
 export function invalidateAvailableScopes(): void {
   inFlight = null;

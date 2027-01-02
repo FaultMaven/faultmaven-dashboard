@@ -1,4 +1,6 @@
-import { act, render } from '@testing-library/react';
+import { Fragment, StrictMode } from 'react';
+import { act, render, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { AuthState } from '../../lib/auth/types';
@@ -20,6 +22,7 @@ vi.mock('../../lib/auth/functions', () => ({ getAccountProfile: profile }));
 vi.setConfig({ testTimeout: 30_000 });
 
 const PACKAGE = '@faultmaven/copilot-ui';
+const CASE = { case_id: 'case-new', enterprise_id: 'ent-1', title: 'Case-270102-1', state: 'inquiry', created_at: '2027-01-02T00:00:00Z', updated_at: '2027-01-02T00:00:00Z' };
 const ALICES = 'Disk pressure, of Alice';
 const BOBS = 'Certificate expired, of Bob';
 /** Past the panel's delayed save, which waits a second. */
@@ -31,6 +34,10 @@ const everywhere = () => JSON.stringify({ ...localStorage }) + document.body.tex
 const profileOf = ({ user }: AuthState) => ({ ...TEST_PROFILE, user_id: user.user_id, username: user.username });
 
 let mints: string[];
+/** Everything else sent to core: method, path and the account of its bearer. */
+let sent: string[];
+/** Core's answer to the one request a test holds back or decides. */
+let answers: Record<string, () => Response | Promise<Response>>;
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
 
 async function openTab() {
@@ -42,8 +49,8 @@ async function openTab() {
     await authManager.saveAuthState(as);
     profile.mockResolvedValue(profileOf(as));
   };
-  const openPanel = async (arrives = true) => {
-    const view = render(<MemoryRouter><Mount initialCase={{ kind: 'new' }} /></MemoryRouter>);
+  const openPanel = async (arrives = true, Mode: typeof StrictMode | typeof Fragment = Fragment) => {
+    const view = render(<Mode><MemoryRouter><Mount initialCase={{ kind: 'new' }} /></MemoryRouter></Mode>);
     if (arrives) await act(() => import(PACKAGE));
     await settle();
     return view;
@@ -62,6 +69,8 @@ async function leftByAlice() {
   expect(stored('faultmaven_data_owner_id')).toBe('u1');
   return tab;
 }
+const ask = ({ container }: { container: HTMLElement }) =>
+  userEvent.type(container.querySelector('textarea') as HTMLTextAreaElement, 'why is checkout slow{Enter}');
 /** The package itself, but for when it arrives and who asks it. */
 function gatePackage() {
   const seen = { loads: 0, arrive: () => {}, told: vi.fn<(userId: string) => void>() };
@@ -80,6 +89,8 @@ const hear = (row: AuthState | null) =>
 beforeEach(() => {
   localStorage.clear();
   mints = [];
+  sent = [];
+  answers = { 'POST /api/v1/cases': () => json(CASE) };
   const turns = new Map<string, Promise<unknown>>();
   Object.defineProperty(navigator, 'locks', { configurable: true, value: {
     request: (name: string, options: unknown, work = options as () => Promise<unknown>) => {
@@ -91,9 +102,13 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input));
     if (pathname.endsWith('/capabilities')) return json({ features: {} });
-    if (pathname !== '/api/v1/sessions') return json({ cases: [], total_count: 0 });
     const headers = new Headers(init?.headers);
     const user = headers.get('Authorization') === `Bearer ${B.access_token}` ? 'u2' : 'u1';
+    if (pathname !== '/api/v1/sessions') {
+      const request = `${init?.method ?? 'GET'} ${pathname}`;
+      sent.push(`${user} ${request}`);
+      return answers[request]?.() ?? json({ cases: [], total_count: 0 });
+    }
     mints.push(JSON.stringify([[...headers], init?.body]));
     return json({ session_id: `s-${user}`, user_id: user, client_id: (JSON.parse(init?.body as string) as { client_id: string }).client_id });
   }));
@@ -199,6 +214,113 @@ describe('a sign-out while the package loads', () => {
   });
 });
 
+describe('another account signs in on the same page, with no sign-out before it', () => {
+  it('the former account is told to have left, and nothing of it is stored or held', async () => {
+    const seen = gatePackage();
+    seen.arrive();
+    const tab = await leftByAlice();
+    await pastTheSave();
+    expect(stored('conversationTitles')).toEqual({ 'case-a': ALICES });
+    await tab.keep(`${ALICES}, renamed`); // Waits for its save as Bob signs in.
+    const keysAsHisRowCame: string[][] = [];
+    const set = window.browser!.storage.local.set;
+    vi.spyOn(window.browser!.storage.local, 'set').mockImplementation((items) => {
+      keysAsHisRowCame.push(panelKeys());
+      return set(items);
+    });
+    await tab.signIn(B);
+    await tab.signIn(B); // As the login page does: once itself, once through AuthContext.
+    expect(keysAsHisRowCame).toEqual([[], []]);
+    await settle();
+    expect(seen.told.mock.calls).toEqual([['u1']]);
+    expect((await tab.memory()).getState()).toMatchObject({ currentUser: null, conversationTitles: {}, sessionId: null });
+    await pastTheSave();
+    expect(panelKeys()).toEqual([]);
+
+    await tab.openPanel();
+    await tab.keep(BOBS);
+    await pastTheSave();
+    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+    expect(stored('faultmaven_data_owner_id')).toBe('u2');
+    expect(everywhere()).not.toContain(ALICES);
+  });
+
+  it('the same account signing in again, and a renewal, tell nothing and lose nothing', async () => {
+    const seen = gatePackage();
+    seen.arrive();
+    const tab = await leftByAlice();
+    await pastTheSave();
+    const before = panelKeys();
+    await tab.signIn(A);
+    vi.mocked(fetch).mockResolvedValueOnce(json({ access_token: 'tok-renewed', refresh_token: 'r-renewed', expires_in: 900 }));
+    await expect(tab.authManager.refreshTokens(A.access_token)).resolves.toBe('tok-renewed');
+    await settle();
+    expect(seen.told).not.toHaveBeenCalled();
+    expect((await tab.memory()).getState()).toMatchObject({ currentUser: { id: 'u1' }, conversationTitles: { 'case-a': ALICES } });
+    await pastTheSave();
+    expect(panelKeys()).toEqual(before);
+    expect(stored('conversationTitles')).toEqual({ 'case-a': ALICES });
+  });
+
+  it('whom another tab signed in meanwhile keeps the data stored here since', async () => {
+    const first = await leftByAlice();
+    const memory = await first.memory();
+    const second = await openTab();
+    await second.signIn(B);
+    await second.openPanel();
+    await second.keep(BOBS);
+    await pastTheSave();
+    await first.signIn(B); // Before the first tab heard of it.
+    await settle();
+    expect(memory.getState()).toMatchObject({ currentUser: null, conversationTitles: {} });
+    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+  });
+
+  it('a tab that is signed out removes what the account of another tab stored, as it replaces it', async () => {
+    const first = await openTab();
+    await first.signIn(A);
+    await first.authManager.clearAuthState();
+    const second = await openTab();
+    await second.signIn(B);
+    (await second.openPanel()).unmount();
+    await second.keep(BOBS);
+    await pastTheSave();
+    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+    await first.signIn(A);
+    expect(panelKeys()).toEqual([]);
+  });
+});
+
+describe('a panel that is left', () => {
+  it.each([['', Fragment], [' under StrictMode', StrictMode]])(
+    'while the package loads, takes nothing from the next one, which sends its question%s', async (_mode, Mode) => {
+      const seen = gatePackage();
+      const tab = await openTab();
+      await tab.signIn(A);
+      (await tab.openPanel(false, Mode)).unmount();
+      const view = await tab.openPanel(false, Mode);
+      seen.arrive();
+      await act(() => import(PACKAGE));
+      await settle();
+      await ask(view);
+      await waitFor(() => expect(sent).toContain('u1 POST /api/v1/cases/case-new/turns'));
+    });
+
+  it('while the case of its question is being created, still sends the question', async () => {
+    const tab = await openTab();
+    await tab.signIn(A);
+    let created = () => {};
+    answers['POST /api/v1/cases'] = () => new Promise((resolve) => { created = () => resolve(json(CASE)); });
+    const view = await tab.openPanel();
+    await ask(view);
+    await waitFor(() => expect(sent).toContain('u1 POST /api/v1/cases'));
+    view.unmount();
+    await settle();
+    created();
+    await waitFor(() => expect(sent).toContain('u1 POST /api/v1/cases/case-new/turns'));
+  });
+});
+
 it('a page that never opened a panel does not load the package at the sign-out', async () => {
   const seen = gatePackage();
   seen.arrive();
@@ -261,6 +383,7 @@ describe('two tabs', () => {
     const alices = stored('faultmaven_client_id') as string;
     mints = [];
 
+    localStorage.removeItem(ROW); // No account's row for the next sign-in to replace.
     const second = await openTab();
     await second.signIn(B);
     await second.openPanel();
@@ -300,6 +423,7 @@ describe('a full localStorage that refuses a write, of which the package is not 
     ['one key of several', (key) => key === 'fm.copilot.sessionUserId'],
   ])("%s: neither account gets the other's data", async (_what, refuses) => {
     const first = await leftByAlice(); // Her change is saved while Bob's panel is open.
+    localStorage.removeItem(ROW); // So his sign-in finds no row to remove her data for.
     const second = await openTab();
     await second.signIn(B);
     const real = localStorage;
@@ -321,6 +445,7 @@ describe('a full localStorage that refuses a write, of which the package is not 
     view.unmount();
 
     vi.stubGlobal('localStorage', real);
+    localStorage.removeItem(ROW);
     await first.signIn(A);
     await first.openPanel();
     expect(everywhere()).not.toContain(BOBS);

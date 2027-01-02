@@ -113,12 +113,6 @@ export default function CopilotPanelMount({
 
   useEffect(() => {
     let cancelled = false;
-    // What THIS mount installed, if it got that far. The cleanup compares
-    // identity before clearing — see the note there.
-    let installedTransport: unknown;
-
-    // Held so the cleanup below can clear exactly what this mount installed,
-    // without importing the package a second time.
     const loadedUi = import('@faultmaven/copilot-ui');
     tellOfSignOuts(loadedUi);
 
@@ -151,8 +145,12 @@ export default function CopilotPanelMount({
         CredentialUnavailable: ui.CredentialUnavailableError,
       });
 
-      // Held so the cleanup can tell OUR transport from a later mount's.
-      const transport = {
+      // Replaced by the next mount's, before that one's panel renders, and never
+      // cleared. A mount that clears can take a later mount's: one gone before the
+      // package came did (faultmaven#3681). Left behind it serves nobody else, since
+      // `accessToken()` throws once `user` is not signed in, and what this panel still
+      // sends for `user` needs it: the question of a case being created as it closes.
+      ui.setApiTransport({
         baseUrl: () => capabilities.endpoints.apiUrl(),
         accessToken: () => session.accessToken(),
         // Through the same store everything else reads this key from. A direct
@@ -173,9 +171,7 @@ export default function CopilotPanelMount({
         // The bearer the refused request carried, so the refresh names THAT
         // token as rejected rather than whatever storage holds now (copilot#348).
         onUnauthorized: (rejectedBearer: string) => session.onUnauthorized(rejectedBearer),
-      };
-      ui.setApiTransport(transport);
-      installedTransport = transport;
+      });
 
       setPanel({ Panel: ui.CopilotPanel, host: { ...capabilities, session } });
     })().catch((err: unknown) => {
@@ -185,41 +181,7 @@ export default function CopilotPanelMount({
 
     return () => {
       cancelled = true;
-      // ONLY the transport. It is the one session-bound singleton — it closes
-      // over this mount's credential — so it is the one a later mount must not
-      // inherit. The store and the endpoints stay: see above.
-      //
-      // Clearing it here cannot strand the purge: every step of it goes through
-      // the store, which is still installed.
-      // And the credential itself is already fenced: `accessToken()` throws
-      // once AuthManager has no session, so a surviving poll cannot issue an
-      // authenticated request with a stale transport either way.
-      void loadedUi
-        .then((ui) => {
-          // ONLY IF IT IS STILL OURS. The transport is a module singleton and
-          // this clear is asynchronous, so a mount that replaces this one can
-          // install its transport before this `.then` runs — and an unguarded
-          // clear would then delete the LIVE one, leaving the surviving panel
-          // unable to make a single request, silently, until it remounts.
-          //
-          // Two mounts now swap in one commit for a reason that has nothing to
-          // do with navigation: crossing the dock's width breakpoint moves the
-          // panel between the dock and the Transcript tab (ADR-018 D2). Before
-          // that, the panel only moved when the whole page unmounted.
-          //
-          // The guard is SKIPPED where the comparison is unavailable rather
-          // than failing closed: a package without `getApiTransport` is the
-          // world before this race existed, and silently never clearing would
-          // leak a credential-bound singleton for the life of the page.
-          const canCompare = typeof ui.getApiTransport === 'function';
-          if (installedTransport && canCompare && ui.getApiTransport() !== installedTransport) {
-            return;
-          }
-          ui.clearApiTransport();
-        })
-        .catch(() => {
-          // The import never resolved, so nothing was installed to clear.
-        });
+      // NOTHING is cleared, the transport included: see where it is installed.
     };
 
     // Genuinely empty, not silenced: nothing in here reads `initialCase` any

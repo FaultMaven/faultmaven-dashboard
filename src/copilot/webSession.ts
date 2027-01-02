@@ -217,12 +217,12 @@ export function createWebSession(
      *
      * ONE subscription, deliberately. `onAuthCleared` fires for every way a
      * session ends: the account menu's sign-out, AuthManager wiping a
-     * definitively-rejected credential from inside the request path, and — since
-     * the cross-tab decision moved into AuthManager — another tab signing out or
-     * signing a different account in. Subscribing to the storage event as well,
-     * as this did, delivered a cross-tab sign-out to the panel twice while still
-     * missing an account switch entirely, because both listeners only acted on
-     * `null`.
+     * definitively-rejected credential from inside the request path, another
+     * account signing in on this tab, and — since the cross-tab decision moved
+     * into AuthManager — another tab signing out or signing a different account
+     * in. Subscribing to the storage event as well, as this did, delivered a
+     * cross-tab sign-out to the panel twice while still missing an account switch
+     * entirely, because both listeners only acted on `null`.
      *
      * Only a signed-OUT transition is reported. A different account signing in
      * is not something this panel adopts in place: the Dashboard routes identity

@@ -108,8 +108,13 @@ type TabIdentity =
   | { kind: 'signedOut' }
   | { kind: 'signedIn'; userId: string | null };
 
-function signedInAs(state: AuthState): TabIdentity {
-  return { kind: 'signedIn', userId: state.user?.user_id ?? null };
+function signedInAs(state: AuthState) {
+  return { kind: 'signedIn', userId: state.user?.user_id ?? null } as const;
+}
+
+/** Whether a sign-in of `userId` takes the place of another account's session. */
+function replaces(userId: string | null, former: TabIdentity): boolean {
+  return former.kind === 'signedIn' && former.userId !== userId;
 }
 
 /** What `loadSession` found: see there. */
@@ -238,10 +243,20 @@ export class AuthManager {
    * The one way a tab takes on an identity after its first read. Rotation does
    * not come through here (`writeState`): renewing a credential is not a
    * decision about who the tab is.
+   *
+   * ANOTHER account's sign-in ends the former one's session first, as a sign-out
+   * does: `/login` turns no signed-in user away. What the panel stored belongs to
+   * the account whose row this replaces, which is another tab's where that tab
+   * signed in since; the listeners are told who THIS tab was. Neither for the same
+   * account again (a sign-in is saved twice: here, then by AuthContext).
    */
   async saveAuthState(authState: AuthState): Promise<void> {
+    const next = signedInAs(authState);
+    const stored = await this.readStoredState();
+    if (replaces(next.userId, stored ? signedInAs(stored) : this.identity)) removePanelStorage();
+    if (replaces(next.userId, this.identity)) this.endThisTabsSession();
     // This tab's identity, and the end of any sign-out it was in.
-    this.identity = signedInAs(authState);
+    this.identity = next;
     this.signingOut = false;
     await this.writeState(authState);
   }
@@ -362,8 +377,8 @@ export class AuthManager {
     // Who leaves, taken before the tab forgets it: nobody can ask for it afterwards.
     const leaving = this.identity.kind === 'signedIn' ? this.identity.userId : null;
     this.identity = { kind: 'signedOut' };
-    // AFTER storage is settled, so subscribers (React context, per-user caches)
-    // observe a clean, logged-out world.
+    // AFTER the data is gone, so subscribers (React context, per-user caches)
+    // observe a clean, logged-out world: a row still stored is not this tab's.
     this.notifyAuthCleared(leaving);
   }
 
@@ -417,9 +432,11 @@ export class AuthManager {
 
   /**
    * Subscribe to auth-cleared events: this tab's session is over, by a sign-out here or
-   * in another tab or a definitive refresh failure. The listener fires after storage is
-   * settled, with the id of the account this tab was signed in as, `null` where it knew
-   * none (signed out already, or a stored row that names no user). Returns an unsubscribe.
+   * in another tab, a definitive refresh failure, or another account's sign-in here (not
+   * stored yet: this tab reads as signed out). The listener fires after the former
+   * account's data is removed, with the id of the account this tab was signed in as,
+   * `null` where it knew none (signed out already, or a stored row that names no user).
+   * Returns an unsubscribe.
    */
   onAuthCleared(listener: (leaving: string | null) => void): () => void {
     this.authClearedListeners.add(listener);

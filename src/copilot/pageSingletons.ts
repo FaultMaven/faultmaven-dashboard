@@ -18,8 +18,8 @@ import { authManager } from '../lib/auth/AuthManager';
  * recreated by the cleanup meant to be tidy.
  *
  * So they are installed once per document and never cleared. The third
- * singleton, the transport, closes over a session's credential and is
- * genuinely session-bound; it stays with the mount.
+ * singleton, the transport, closes over a session's credential, so every mount
+ * installs its own over the last one.
  */
 type PackageInstallers = {
   setHostStore: (store: HostCapabilities['store']) => void;
@@ -49,7 +49,8 @@ export function installPageSingletons(
 let loaded: Promise<{ accountSignedOut: (userId: string) => void }> | null = null;
 
 /**
- * Tell the package of every sign-out from now on, for the life of the page.
+ * Tell the package of every sign-out from now on, for the life of the page, and of an
+ * account another one's sign-in replaces.
  *
  * What it holds in memory outlives the panel, and with no panel mounted it hears
  * nothing: a save still waiting would put the former account's data back. Called as
