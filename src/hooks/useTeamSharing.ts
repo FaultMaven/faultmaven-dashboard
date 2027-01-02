@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listTeams, type Team } from '../lib/api';
+import { authManager } from '../lib/auth';
 import { useAvailableScopes } from './useAvailableScopes';
 
 export interface TeamSharing {
@@ -21,8 +22,16 @@ export interface TeamSharing {
 
 // Cached process-wide for the session, mirroring useAvailableScopes: the team
 // roster changes rarely, and both hooks refetch on window focus so a user added
-// to a team mid-session sees it without a full reload.
+// to a team mid-session sees it without a full reload. Like there, it goes when the
+// account leaves, and an answer asked for before that is dropped. A view reads it from
+// here and keeps no copy to show: the scopes, evicted too, render it again.
 let cachedTeams: Team[] | null = null;
+let evictions = 0;
+authManager.onAuthCleared(() => {
+  evictions++;
+  cachedTeams = null;
+});
+const NO_TEAMS: Team[] = [];
 
 /**
  * Team-sharing capability + the caller's team roster (ADR-013 §D4).
@@ -34,21 +43,24 @@ export function useTeamSharing(): TeamSharing {
   const { scopes, loading: scopesLoading } = useAvailableScopes();
   const enabled = scopes.includes('team');
 
-  const [teams, setTeams] = useState<Team[]>(cachedTeams ?? []);
+  const teams = (enabled && cachedTeams) || NO_TEAMS;
+  const [, renderFetched] = useState(cachedTeams);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const fetchTeams = useCallback(async () => {
+    const asked = evictions;
     setLoading(true);
+    setError(null);
     try {
       const fetched = await listTeams();
+      if (asked !== evictions) return;
       cachedTeams = fetched;
-      setTeams(fetched);
-      setError(null);
+      renderFetched(fetched);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load teams');
+      if (asked === evictions) setError(e instanceof Error ? e.message : 'Failed to load teams');
     } finally {
-      setLoading(false);
+      if (asked === evictions) setLoading(false);
     }
   }, []);
 
@@ -67,9 +79,9 @@ export function useTeamSharing(): TeamSharing {
 
   return {
     enabled,
-    teams: enabled ? teams : [],
+    teams,
     teamsById,
-    loading: loading || scopesLoading,
+    loading: (enabled && loading) || scopesLoading,
     error,
     refetch: fetchTeams,
   };
