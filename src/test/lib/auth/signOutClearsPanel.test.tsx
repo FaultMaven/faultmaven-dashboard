@@ -100,6 +100,21 @@ describe('a sign-out with no panel mounted', () => {
 });
 
 describe('whose data it is', () => {
+  it('the listeners are told who left, once, here and for a sign-out in another tab', async () => {
+    const { manager } = await signedIn();
+    const told = vi.fn();
+    manager.onAuthCleared(told);
+    await manager.clearAuthState();
+    await manager.clearAuthState();
+    expect(told.mock.calls).toEqual([['u1'], [null]]);
+
+    await manager.saveAuthState(OTHER_AUTH_STATE);
+    const stop = manager.watchCrossTabAuthChanges();
+    window.dispatchEvent(new StorageEvent('storage', { key: ROW, newValue: null }));
+    stop();
+    expect(told).toHaveBeenLastCalledWith('u2');
+  });
+
   it("another account's stored session keeps its keys, and the listeners are still told", async () => {
     const { manager, seen } = await signedIn();
     localStorage.setItem(ROW, JSON.stringify(OTHER_AUTH_STATE));

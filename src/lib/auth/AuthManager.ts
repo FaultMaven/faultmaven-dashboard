@@ -192,7 +192,7 @@ export class AuthManager {
   // login instead of leaving the user on an error banner with stale
   // "authenticated" state; process-wide caches (e.g. available KB scopes)
   // subscribe so the next identity never sees the previous user's values.
-  private authClearedListeners = new Set<() => void>();
+  private authClearedListeners = new Set<(leaving: string | null) => void>();
 
   /**
    * Who this TAB is signed in as.
@@ -309,10 +309,6 @@ export class AuthManager {
   }
 
   /**
-   * Subscribe to auth-cleared events. The listener fires after storage is wiped
-   * (logout or a definitive refresh failure). Returns an unsubscribe function.
-   */
-  /**
    * Watch for another tab signing out, or signing a DIFFERENT account in.
    *
    * One mechanism, here, because both answers are this class's to give: it owns
@@ -363,10 +359,12 @@ export class AuthManager {
 
   /** This tab is signed out: say so, once, to everyone listening. */
   private endThisTabsSession(): void {
+    // Who leaves, taken before the tab forgets it: nobody can ask for it afterwards.
+    const leaving = this.identity.kind === 'signedIn' ? this.identity.userId : null;
     this.identity = { kind: 'signedOut' };
     // AFTER storage is settled, so subscribers (React context, per-user caches)
     // observe a clean, logged-out world.
-    this.notifyAuthCleared();
+    this.notifyAuthCleared(leaving);
   }
 
   /**
@@ -417,17 +415,23 @@ export class AuthManager {
     return this.signingOut;
   }
 
-  onAuthCleared(listener: () => void): () => void {
+  /**
+   * Subscribe to auth-cleared events: this tab's session is over, by a sign-out here or
+   * in another tab or a definitive refresh failure. The listener fires after storage is
+   * settled, with the id of the account this tab was signed in as, `null` where it knew
+   * none (signed out already, or a stored row that names no user). Returns an unsubscribe.
+   */
+  onAuthCleared(listener: (leaving: string | null) => void): () => void {
     this.authClearedListeners.add(listener);
     return () => {
       this.authClearedListeners.delete(listener);
     };
   }
 
-  private notifyAuthCleared(): void {
+  private notifyAuthCleared(leaving: string | null): void {
     for (const listener of this.authClearedListeners) {
       try {
-        listener();
+        listener(leaving);
       } catch (error: unknown) {
         console.error('[AuthManager] auth-cleared listener failed:', error);
       }
@@ -921,8 +925,10 @@ export class AuthManager {
     } catch {
       // localStorage unavailable/blocked — non-fatal.
     }
-    // What the chat panel stored for this account. Here, because a panel that
-    // is not mounted removes nothing, and most pages mount none (faultmaven#3681).
+    // What the chat panel stored for this account. Here, because most pages never
+    // load the panel (faultmaven#3681). On one that did, the listeners tell it, and
+    // it removes again what it finds, under its lock: the order does not matter.
+    // With the record of the owner gone, it stores nothing more for this account.
     if (!anotherUsersSession) removePanelStorage();
     this.endThisTabsSession();
   }

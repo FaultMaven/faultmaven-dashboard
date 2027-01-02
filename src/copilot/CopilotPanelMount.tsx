@@ -8,7 +8,7 @@ import type {
 } from '@faultmaven/copilot-ui';
 import { getAccountProfile } from '../lib/auth/functions';
 import { usePanelAdvertisement } from './usePanelAdvertisement';
-import { installPageSingletons } from './pageSingletons';
+import { installPageSingletons, tellOfSignOuts } from './pageSingletons';
 import { createWebHostCapabilities } from './webHost';
 import { createWebSession, hostUserFromProfile } from './webSession';
 
@@ -120,12 +120,16 @@ export default function CopilotPanelMount({
     // Held so the cleanup below can clear exactly what this mount installed,
     // without importing the package a second time.
     const loadedUi = import('@faultmaven/copilot-ui');
+    tellOfSignOuts(loadedUi);
 
     (async () => {
       // In parallel: the chunk is a network fetch and so is the profile, and
       // neither needs the other. Awaiting them in sequence made the panel's
       // time-to-first-paint the sum of two round trips for no reason.
       const [ui, profile] = await Promise.all([loadedUi, getAccountProfile()]);
+      // Gone meanwhile, by a sign-out for one: this profile's transport must not be
+      // installed over the next account's. Everything below is synchronous.
+      if (cancelled) return;
 
       const capabilities = createWebHostCapabilities((path) => navigateRef.current(path));
 
@@ -135,11 +139,8 @@ export default function CopilotPanelMount({
       // build config. Neither belongs to a session, so tying them to a
       // component's lifetime was a category error — and a damaging one: the
       // shell unmounts the panel on sign-out, while the package's purge of the
-      // signed-out user's data is still running. That purge is fire-and-forget
-      // with four store-backed steps, so an unmount that pulled the store out
-      // from under it made it throw `No HostStore installed` four times and
-      // leave most of `fm.copilot.*` behind — the residue this whole exercise
-      // was about, recreated by the cleanup meant to be tidy.
+      // signed-out user's data is still running, and the package is told of
+      // sign-outs for as long as the page lives (`tellOfSignOuts`).
       //
       // Installing once is safe precisely because they are page-scoped: a
       // second mount would install equivalent values, so it does not.
@@ -176,7 +177,6 @@ export default function CopilotPanelMount({
       ui.setApiTransport(transport);
       installedTransport = transport;
 
-      if (cancelled) return;
       setPanel({ Panel: ui.CopilotPanel, host: { ...capabilities, session } });
     })().catch((err: unknown) => {
       if (cancelled) return;
@@ -189,9 +189,8 @@ export default function CopilotPanelMount({
       // over this mount's credential — so it is the one a later mount must not
       // inherit. The store and the endpoints stay: see above.
       //
-      // Clearing it here cannot strand the purge. Its first step goes through
-      // the transport and will warn if this got there first; every step that
-      // actually removes data goes through the store, which is still installed.
+      // Clearing it here cannot strand the purge: every step of it goes through
+      // the store, which is still installed.
       // And the credential itself is already fenced: `accessToken()` throws
       // once AuthManager has no session, so a surviving poll cannot issue an
       // authenticated request with a stale transport either way.

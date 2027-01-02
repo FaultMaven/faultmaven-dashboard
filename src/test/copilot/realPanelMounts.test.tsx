@@ -38,6 +38,15 @@ vi.mock('../../lib/auth/functions', async () => ({
   getAccountProfile: vi.fn().mockResolvedValue((await import('../support/authFixtures')).TEST_PROFILE),
 }));
 
+/** AuthManager holds the session until a refresh renews nothing, which ends it. */
+function sessionUntilRefused() {
+  auth.holdsSessionFor.mockReset().mockResolvedValue(true);
+  auth.refreshTokens.mockReset().mockImplementation(async () => {
+    auth.holdsSessionFor.mockResolvedValue(false);
+    return null;
+  });
+}
+
 /** Every session the real mount builds, unchanged but for a spy on `onUnauthorized`. */
 const builtSessions = vi.hoisted((): WebSession[] => []);
 vi.mock('../../copilot/webSession', async (importOriginal) => {
@@ -111,20 +120,17 @@ function stubBackend(sent: SentRequest[] = [], answer: (r: SentRequest) => Respo
   });
 }
 
+const TEST_HOST_USER = { id: 'u1', username: 'ada', displayName: 'Ada L', email: 'ada@example.com', roles: ['user'] };
+
 function stubHost(): WiredHost {
   const capabilities = createWebHostCapabilities(() => {});
   return {
     ...capabilities,
     session: {
-      user: {
-        id: 'u1',
-        username: 'ada',
-        displayName: 'Ada L',
-        email: 'ada@example.com',
-        roles: ['user'],
-      },
+      user: TEST_HOST_USER,
       accessToken: async () => 'tok-live',
       onUnauthorized: () => 'ended' as const,
+      signedInUser: async () => TEST_HOST_USER,
       signOut: null,
       subscribeAuthState: (onChange) => {
         signOutTheSession = () => onChange(null);
@@ -183,7 +189,10 @@ async function mountRealPanel() {
   // The host asserts the environment is ready, exactly as CopilotPanelMount does.
   await host.store.set({ hasCompletedFirstRun: true });
 
-  return render(<CopilotPanel host={host} initialCase={{ kind: 'new' }} />);
+  const view = render(<CopilotPanel host={host} initialCase={{ kind: 'new' }} />);
+  // It shows nothing until the stored data is its account's.
+  await waitFor(() => expect(view.container.querySelector('textarea')).not.toBeNull());
+  return view;
 }
 
 describe('the real @faultmaven/copilot-ui panel, in this host', () => {
@@ -243,6 +252,9 @@ describe('sign-out leaves nothing of the previous user behind', () => {
     return Object.keys(localStorage)
       .filter((k) => k.startsWith(PANEL_STORAGE_NAMESPACE))
       .map((k) => k.slice(PANEL_STORAGE_NAMESPACE.length))
+      // Not a person's data: an onboarding flag, and the record of whose the rest was,
+      // which the package leaves and `AuthManager.clearAuthState`, not run here, removes.
+      .filter((k) => k !== 'hasCompletedFirstRun' && k !== 'faultmaven_data_owner_id')
       .sort();
   }
 
@@ -269,10 +281,7 @@ describe('sign-out leaves nothing of the previous user behind', () => {
     });
 
     await waitFor(() => {
-      // `hasCompletedFirstRun` may survive: it is a boolean about onboarding,
-      // not about a person, and it belongs to the browser rather than the
-      // session. Anything else is the previous user's.
-      expect(panelNamespaceKeys().filter((k) => k !== 'hasCompletedFirstRun')).toEqual([]);
+      expect(panelNamespaceKeys()).toEqual([]);
     });
   });
 
@@ -291,7 +300,7 @@ describe('sign-out leaves nothing of the previous user behind', () => {
     });
 
     await waitFor(() => {
-      expect(panelNamespaceKeys().filter((k) => k !== 'hasCompletedFirstRun')).toEqual([]);
+      expect(panelNamespaceKeys()).toEqual([]);
     });
   });
 
@@ -356,9 +365,7 @@ describe('the session mint, through this host’s real mount (faultmaven#1460)',
     builtSessions.length = 0;
     credential('tok-live');
     auth.peekAccessToken.mockReset().mockResolvedValue(null);
-    // A refresh that renewed nothing, after which AuthManager holds no session.
-    auth.refreshTokens.mockReset().mockResolvedValue(null);
-    auth.holdsSessionFor.mockReset().mockResolvedValue(false);
+    sessionUntilRefused();
     auth.isSigningOut.mockReset().mockReturnValue(false);
     auth.onAuthCleared.mockReset().mockReturnValue(() => {});
     localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}hasCompletedFirstRun`, 'true');
@@ -458,7 +465,7 @@ describe('the session mint, through this host’s real mount (faultmaven#1460)',
   it("(d) a renewal that fails for now keeps the panel signed in: 'unavailable', not a sign-out", async () => {
     // The API refuses the bearer, and the refresh renews nothing while
     // AuthManager keeps the session (a 5xx or offline renewal).
-    auth.holdsSessionFor.mockResolvedValue(true);
+    auth.refreshTokens.mockResolvedValue(null);
     const sent: SentRequest[] = [];
     const refused = (r: SentRequest) => isMint(r) || r.path.startsWith('/api/v1/cases');
     vi.stubGlobal('fetch', stubBackend(sent, (r) => (refused(r) ? json({ detail: 'Unauthorized' }, 401) : undefined)));
@@ -616,8 +623,7 @@ describe('a dock turn refused while a delete of its case runs (faultmaven-dashbo
     builtSessions.length = 0;
     auth.getAccessTokenFor.mockReset().mockResolvedValue({ kind: 'token', token: 'tok-live' });
     auth.peekAccessToken.mockReset().mockResolvedValue(null);
-    auth.refreshTokens.mockReset().mockResolvedValue(null);
-    auth.holdsSessionFor.mockReset().mockResolvedValue(false);
+    sessionUntilRefused();
     auth.isSigningOut.mockReset().mockReturnValue(false);
     auth.onAuthCleared.mockReset().mockReturnValue(() => {});
     localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}hasCompletedFirstRun`, 'true');
@@ -763,8 +769,7 @@ describe('the dock’s Case Closed card for a case closed mitigation_sufficient 
     builtSessions.length = 0;
     auth.getAccessTokenFor.mockReset().mockResolvedValue({ kind: 'token', token: 'tok-live' });
     auth.peekAccessToken.mockReset().mockResolvedValue(null);
-    auth.refreshTokens.mockReset().mockResolvedValue(null);
-    auth.holdsSessionFor.mockReset().mockResolvedValue(false);
+    sessionUntilRefused();
     auth.isSigningOut.mockReset().mockReturnValue(false);
     auth.onAuthCleared.mockReset().mockReturnValue(() => {});
     localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}hasCompletedFirstRun`, 'true');

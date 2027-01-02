@@ -189,6 +189,21 @@ export function createWebSession(
     },
 
     /**
+     * Whether `user` is still who is signed in, before the panel makes the stored
+     * data theirs. From the stored row alone: nothing is renewed or requested.
+     *
+     * `null` is taken as a sign-out and removes stored data, so it is said only of a
+     * row that was read and is not `user`'s: none, or another account's, which this
+     * host answers with a remount, never by moving this panel. Storage that cannot be
+     * read rejects. A renewal replaces the row in one write, so it never reads as none.
+     */
+    async signedInUser() {
+      const held = await authManager.holdsSessionFor(user.id);
+      if (held === null) throw new Error('The stored FaultMaven session could not be read.');
+      return held ? user : null;
+    },
+
+    /**
      * `null`: the Dashboard's own account menu owns sign-out.
      *
      * Not a no-op — `null` removes the affordance, so the panel renders no
