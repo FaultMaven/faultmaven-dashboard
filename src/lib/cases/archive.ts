@@ -15,7 +15,7 @@ export const ARCHIVED_OPERATOR_TEXT = 'This case is archived. Its content cannot
 export const KEPT_TEXT = {
   failed: 'The record could not be opened. Try again.',
   live: 'This case is no longer archived. Copy what you have not sent, then reload the page.',
-  gone: 'This case can no longer be opened. Copy what you have not sent, then reload the page.',
+  gone: 'This case can no longer be opened. Copy any unsent text still shown here, then reload the page.',
 };
 
 /** Above the record. The day is the viewer's, written as the package writes it. */

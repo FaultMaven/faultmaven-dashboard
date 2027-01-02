@@ -237,7 +237,7 @@ describe('undone while the panel is kept, where the live page would move it or s
 
   it.each([
     ['undone', () => json(LIVE), LIVE_AGAIN],
-    ['taken from this reader', () => json({}, 403, 'FORBIDDEN'), 'This case can no longer be opened. Copy what you have not sent, then reload the page.'],
+    ['taken from this reader', () => json({}, 403, 'FORBIDDEN'), 'This case can no longer be opened. Copy any unsent text still shown here, then reload the page.'],
   ])('resized and %s, found by the timer of a running delete: the text stays', async (_what, answer, sentence) => {
     await openWithText();
     serve({ ...ARCHIVED, deleting: true });

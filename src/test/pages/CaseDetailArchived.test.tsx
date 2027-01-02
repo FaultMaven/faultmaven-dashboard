@@ -98,7 +98,7 @@ const RECORD_NOTICE =
   'This case was archived on December 20, 2026. You can read and download its record, but nothing can be added to it.';
 const PANEL_NOTICE = 'This case was archived on December 20, 2026 and is read-only.';
 const LIVE_AGAIN = 'This case is no longer archived. Copy what you have not sent, then reload the page.';
-const GONE = 'This case can no longer be opened. Copy what you have not sent, then reload the page.';
+const GONE = 'This case can no longer be opened. Copy any unsent text still shown here, then reload the page.';
 const FAILED = 'The record could not be opened. Try again.';
 const DELETING_NOTICE = 'This case is being deleted, so nothing more can be added to it.';
 const FIXED_DESCRIPTION = 'This case is archived. Its content is not shown here.';
