@@ -335,17 +335,18 @@ and then nothing below happens.
   `onPanelAt`). One that is loading or failed holds nothing: the record shows. The
   panel is told `archived`, so it is read-only whatever its own reads say.
 - **"Open the record"**, the page's button or the panel's link (`onOpenRecord`), reads
-  the case and shows the record if the answer has `archive`; a read that fails says so
-  and leaves the panel. Never `onCaseChanged`, which only reads again. What was opened
+  the case and shows the record if the answer has `archive`; a read that fails, 404 and
+  403 included, says so and leaves the panel. Never `onCaseChanged`, which only reads again. What was opened
   is that `archived_at`'s: archived again later, the panel is kept again.
 - **The read on return**: the case is read again when the page is focused or
   becomes visible, never beside another read of it and not under the Share
   dialog. One `GET /cases/{id}`; the tabs follow `updated_at`, so an unchanged
   case costs no more. An answer that would take a rendered panel away (404, 403, or a
   live case whose panel would stand elsewhere or nowhere: somebody else drives now, or
-  a resize while it was kept) is left for the user's next act; one with `archive`
-  never does. A tab whose read answers
-  409 `CASE_ARCHIVED` has the page read the case too (`CaseArchivedContext`).
+  a resize while it was kept) is not taken, nor is it when "Open the record" asked. Of
+  an archived case the page then says that it is live again and to reload
+  (`UNDONE_TEXT`), until the next answer it takes. One with `archive` always is. A tab
+  whose read answers 409 `CASE_ARCHIVED` has the page read the case too (`CaseArchivedContext`).
 - **The coming date** (`archives_at`, from 14 days ahead) stands in the header
   card, in the package's words (`archivingNotice`).
 

@@ -212,6 +212,30 @@ describe('the page finds the case archived under its panel', () => {
   });
 });
 
+describe('undone while the panel is kept, where the live page would move it or show none', () => {
+  const LIVE_AGAIN = 'This case is no longer archived. Copy what you have not sent, then reload the page.';
+
+  it.each([
+    ['resized', () => act(() => resizeViewport('narrow')), LIVE],
+    ['chat moved to the extension', (page: Awaited<ReturnType<typeof open>>) => page.moveChat(), LIVE],
+    ['somebody else drives it', () => {}, { ...LIVE, driver_id: 'u-grace' }],
+  ])('%s: the text stays, and the page says what to do', async (_what, change, row) => {
+    const page = await openWithText();
+    serve(ARCHIVED);
+    await comeBack();
+    change(page);
+    serve(row);
+    await comeBack();
+    expect(unsent()).toHaveTextContent('half a question');
+    expect(screen.getByRole('alert')).toHaveTextContent(LIVE_AGAIN);
+
+    await openRecord();
+    expect(unsent()).toHaveTextContent('half a question');
+    expect(screen.getByRole('alert')).toHaveTextContent(LIVE_AGAIN);
+    expect(count(RECORD)).toBe(0);
+  });
+});
+
 describe('the page finds it archived with no rendered panel', () => {
   it.each([
     ['still loading', () => new Promise(() => {})],

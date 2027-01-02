@@ -97,6 +97,7 @@ const ARCHIVED_AT = '2026-12-20T12:00:00Z';
 const RECORD_NOTICE =
   'This case was archived on December 20, 2026. You can read and download its record, but nothing can be added to it.';
 const PANEL_NOTICE = 'This case was archived on December 20, 2026 and is read-only.';
+const LIVE_AGAIN = 'This case is no longer archived. Copy what you have not sent, then reload the page.';
 const DELETING_NOTICE = 'This case is being deleted, so nothing more can be added to it.';
 const FIXED_DESCRIPTION = 'This case is archived. Its content is not shown here.';
 
@@ -539,6 +540,7 @@ describe('coming back to an open page', () => {
     on(CASE, answer);
     await comeBack();
     expect(composer()).toHaveValue('half a question');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     act(() => panel.onCaseChanged!('case-1')); // the refused question's own read
     await settle();
@@ -667,6 +669,7 @@ describe('archived while its panel is on the page', () => {
 
   it.each([
     ['the read fails', refusal(500, 'X')],
+    ['the case is gone', refusal(404, 'CASE_NOT_FOUND')],
     ['the connection does', () => Promise.reject(new TypeError('offline'))],
   ])('"Open the record", and %s: says so, and the panel stays', async (_what, answer) => {
     await archivedUnderText('wide');
@@ -721,16 +724,36 @@ describe('archived while its panel is on the page', () => {
     expect(composer()).toBeNull();
   });
 
-  it('undone once the window was resized: the text stays until the user does something', async () => {
+  it.each([
+    ['archived again', () => on(CASE, { body: ARCHIVED }), PANEL_NOTICE],
+    ['the window as it was', () => act(() => resizeViewport('wide')), ''],
+  ])('undone once the window was resized, then %s: the sentence goes, and the asking before it opens nothing', async (_what, then, notice) => {
     await archivedUnderText('wide');
     act(() => resizeViewport('narrow'));
     on(CASE, { body: LIVE });
-    await comeBack();
+    await click('Open the record');
+    expect(screen.getByRole('alert')).toHaveTextContent(LIVE_AGAIN);
+    // Still what this page shows, until it is loaded again.
+    expect(screen.getByText(PANEL_NOTICE)).toBeInTheDocument();
+
+    then();
+    act(() => panel.onCaseChanged!('case-1'));
+    await settle();
+    await settle();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(composer()).toHaveValue('half a question');
-    act(() => resizeViewport('wide'));
-    await comeBack();
+    expect(screen.getByTestId('case-deleting-notice')).toHaveTextContent(notice);
+    expect(count(RECORD)).toBe(0);
+  });
+
+  it('"Open the record" in the panel, undone and handed on, from a page that did not know: the text stays', async () => {
+    await open();
+    fireEvent.change(composer()!, { target: { value: 'half a question' } });
+    on(CASE, { body: { ...LIVE, driver_id: 'u-grace' } });
+    act(() => panel.onOpenRecord!('case-1'));
+    await settle();
     expect(composer()).toHaveValue('half a question');
-    expect(screen.getByRole('button', { name: 'Evidence' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(LIVE_AGAIN);
   });
 
   it('with chat moved to the extension, the panel that is kept does not hold that one back', async () => {

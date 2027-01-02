@@ -6,7 +6,7 @@ import { CaseStageCell } from '../components/CaseStageCell';
 import { caseTurnCount } from '../lib/cases/turnLabel';
 import { CASE_DELETING_NOTICE, nextDeletingReread } from '../lib/cases/deleting';
 import {
-  archivingNotice, caseArchivedNotice, CaseArchivedContext, isArchivedRefusal, OPEN_RECORD_LABEL, recordNotice,
+  archivingNotice, caseArchivedNotice, CaseArchivedContext, isArchivedRefusal, OPEN_RECORD_LABEL, recordNotice, UNDONE_TEXT,
 } from '../lib/cases/archive';
 import { ArchivedCase } from '../components/ArchivedCase';
 import { CaseTabs } from '../components/CaseTabs';
@@ -77,7 +77,8 @@ export default function CaseDetailPage() {
   const [panelAt, setPanelAt] = useState<PanelPlace | null>(null);
   // The `archived_at` of this case whose record the user opened.
   const [openedAt, setOpenedAt] = useState<string | null>(null);
-  const [openFailed, setOpenFailed] = useState(false);
+  // Why the panel stays though the user asked for the record, or the archiving is undone.
+  const [note, setNote] = useState<'failed' | 'live' | null>(null);
 
   const dockFits = useDockFits();
   const prefersExtension = usePrefersExtensionForChat();
@@ -122,13 +123,14 @@ export default function CaseDetailPage() {
   // cap counts from the request that first saw `deleting`, request time included.
   const shownReadSentAtRef = useRef(0);
 
-  // A read nobody asked for must not take the panel away with the text or the turn
-  // in it: an answer that would (404/403, or a live case whose panel would stand
-  // elsewhere or nowhere) is left for the user's next act. One with `archive` never does.
+  // Neither the read on return nor "Open the record" may take the panel away with the
+  // text or the turn in it: an answer that would (404/403, or a live case whose panel
+  // would stand elsewhere or nowhere) is not taken. One with `archive` never does.
   const viewerId = authState?.user?.user_id;
-  const panelRef = useRef<{ panelAt: PanelPlace | null; staysFor: (detail: CaseDetail) => boolean } | null>(null);
+  const panelRef = useRef<{ panelAt: PanelPlace | null; archived: boolean; staysFor: (detail: CaseDetail) => boolean } | null>(null);
   panelRef.current = {
     panelAt,
+    archived: !!caseDetail?.archive,
     staysFor: (detail) =>
       !panelAt || !!detail.archive ||
       panelPlaceFor({ isDriver: isCaseDriver(detail, viewerId), prefersExtension, dockFits }) === panelAt,
@@ -160,16 +162,21 @@ export default function CaseDetailPage() {
       try {
         const detail = await getCaseDetail(caseId);
         if (reqId !== reqIdRef.current) return; // superseded by a newer load
-        if (opts.onReturn && !panelRef.current?.staysFor(detail)) return;
+        const asked = recordAskedRef.current;
+        recordAskedRef.current = false;
+        if ((opts.onReturn || asked) && !panelRef.current?.staysFor(detail)) {
+          if (asked || panelRef.current?.archived) setNote('live');
+          return;
+        }
         shownReadSentAtRef.current = sentAt;
         setCaseDetail(detail);
-        setOpenFailed(false);
-        if (recordAskedRef.current && detail.archive) setOpenedAt(detail.archive.archived_at);
-        recordAskedRef.current = false;
+        setNote(null);
+        if (asked && detail.archive) setOpenedAt(detail.archive.archived_at);
       } catch (err) {
         if (reqId !== reqIdRef.current) return;
-        setOpenFailed(recordAskedRef.current);
+        const asked = recordAskedRef.current;
         recordAskedRef.current = false;
+        if (asked) setNote('failed');
         // The initial load owns the page-level error (which swaps the whole
         // page for an error view) for ANY failure. A quiet re-read — after a
         // turn, a hand-off, a refused hand-off, a team-share change — must not
@@ -182,8 +189,8 @@ export default function CaseDetailPage() {
         // case on screen would offer a record, and a composer, for a case the
         // server now refuses (#208). Every quiet caller means the same thing by
         // the re-read, so the rule lives here rather than in each of them; only
-        // the read on return leaves a live panel.
-        if (opts.withSpinner || (isCaseUnreadable(err) && !(opts.onReturn && panelRef.current?.panelAt))) {
+        // the read on return and the one for the record leave a live panel.
+        if (opts.withSpinner || (isCaseUnreadable(err) && !((opts.onReturn || asked) && panelRef.current?.panelAt))) {
           setError(err instanceof Error ? err.message : 'Failed to load case');
           setCaseDetail(null);
         }
@@ -575,8 +582,10 @@ export default function CaseDetailPage() {
             <p className="mt-2 text-xs text-fm-critical">{exportError}</p>
           )}
 
-          {openFailed && panelKept && (
-            <p role="alert" className="mt-2 text-xs text-fm-critical">The record could not be opened. Try again.</p>
+          {note && (
+            <p role="alert" className="mt-2 text-xs text-fm-critical">
+              {note === 'failed' ? 'The record could not be opened. Try again.' : UNDONE_TEXT}
+            </p>
           )}
 
           {/* Meta row */}
