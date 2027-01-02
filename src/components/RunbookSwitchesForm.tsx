@@ -110,7 +110,7 @@ export function RunbookSwitchesForm({
         `${builtinNoteId} ${noteId}`,
       )}
       <p id={builtinNoteId} className="pl-7 text-fm-xs text-fm-text-tertiary">
-        Not all of these have been reviewed yet.
+        Optional, with no guarantee that they help.
       </p>
       <p id={noteId} className="text-fm-xs text-fm-text-tertiary">
         {note}

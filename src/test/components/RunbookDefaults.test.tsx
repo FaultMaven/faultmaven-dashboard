@@ -31,7 +31,7 @@ describe('what new cases start with', () => {
     expect(await useBox()).toBeChecked();
     expect(builtinBox()).not.toBeChecked();
     expect(screen.getByText('Cases you already have keep their own setting.')).toBeInTheDocument();
-    expect(builtinBox()).toHaveAccessibleDescription(/^Not all of these have been reviewed yet\./);
+    expect(builtinBox()).toHaveAccessibleDescription(/^Optional, with no guarantee that they help\./);
   });
 
   it('a saved value outranks the default, false included', async () => {
