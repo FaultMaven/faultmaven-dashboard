@@ -48,9 +48,9 @@ function safeLocalStorage(): Storage | null {
  * remove all of it on every page (`AuthManager`), and a page that loaded the package
  * tells it (`pageSingletons.ts`), so it stores nothing it still holds in memory.
  *
- * ABSENT KEYS ARE OMITTED, not returned as `undefined` entries. `useDataRecovery`
- * distinguishes "no conversations cached" from "an empty cache" by key presence,
- * and extension `storage.local` behaves this way.
+ * ABSENT KEYS ARE OMITTED, not returned as `undefined` entries. The package reads
+ * back by key presence that another account's data is gone, and extension
+ * `storage.local` behaves this way.
  */
 export function createWebHostStore(namespace: string = PANEL_STORAGE_NAMESPACE): HostStore {
   const physical = (key: string) => `${namespace}${key}`;
@@ -86,14 +86,12 @@ export function createWebHostStore(namespace: string = PANEL_STORAGE_NAMESPACE):
         try {
           store.setItem(physical(key), JSON.stringify(value));
         } catch {
-          // Quota exceeded or storage blocked. The panel's persistence is a
-          // cache over server state, so losing a write costs a re-fetch, not
-          // data. The contract asks for a rejection here. Not yet: the package
-          // awaits the open case's pointer uncaught as a new case lands, so a full
-          // store would leave an empty case and the question unsent.
-          // Between accounts: the package drops a write while the stored owner is not its
-          // own. A save in another browser process that passed that check can still land
-          // after the next account's claim, until the package closes it (faultmaven#3681).
+          // Quota exceeded or storage blocked. The contract asks for a rejection, and here it
+          // would take the chat away: before the panel shows anything, the package awaits
+          // its record of whose the data is (`claim` in its `lib/stored-data.ts`), and a
+          // rejection there leaves an error and "Try again" in place of the panel. Swallowed,
+          // the panel opens and sends questions. The server has what is not kept, but for
+          // the pins.
         }
       }
     },
@@ -105,7 +103,8 @@ export function createWebHostStore(namespace: string = PANEL_STORAGE_NAMESPACE):
         try {
           store.removeItem(physical(key));
         } catch {
-          // As above.
+          // The package reads back that another account's data is gone, and shows no panel
+          // while it is not.
         }
       }
     },
@@ -159,12 +158,10 @@ export function createWebHostEndpoints(): HostEndpoints {
      * forwards `/api/*` to the backend, so this app's own client builds
      * relative `/api/v1/...` URLs and they resolve against the page.
      *
-     * The shared UI cannot do that. It composes `new URL(`${baseUrl}/api/v1/…`)`
-     * at three request sites, and `new URL('/api/v1/cases')` THROWS. The failure
-     * is silent in the worst way: the transcript renders empty, cases never
-     * list, async turns never poll, and nothing is thrown where a user or a log
-     * would see it. Every browser smoke of this branch used an absolute URL, so
-     * none of them could have found it.
+     * The shared UI cannot do that. Its transport throws on an origin that is not
+     * absolute, so it would send nothing: the transcript renders empty, cases
+     * never list and async turns never poll. Every browser smoke of this branch
+     * used an absolute URL, so none of them could have found it.
      *
      * Resolving `""` here — the one place that knows the shared UI needs an
      * origin — keeps the deployment's config meaning what it says while giving

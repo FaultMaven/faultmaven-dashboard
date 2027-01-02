@@ -12,9 +12,11 @@ import CopilotPanel, {
   clearHostStore,
   type WiredHost,
 } from '@faultmaven/copilot-ui';
+import { useAppStore } from '@faultmaven/copilot-ui/lib/state/store';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createWebHostCapabilities } from '../../copilot/webHost';
 import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
+import { putCaseList, putDataOwner, putOpenCase, putPanelState } from '../support/panelState';
 import { setViewport } from '../support/viewport';
 import { resetPageSingletonsForTests } from '../../copilot/pageSingletons';
 import type { WebSession } from '../../copilot/webSession';
@@ -175,7 +177,8 @@ afterEach(() => {
   clearHostStore();
 });
 
-async function mountRealPanel() {
+/** `says nothing`: of what to open, so the panel opens what it stored. */
+async function mountRealPanel({ host: says = 'a new chat' }: { host?: 'a new chat' | 'says nothing' } = {}) {
   const host = stubHost();
   setHostStore(host.store);
   setHostEndpoints(host.endpoints);
@@ -189,9 +192,9 @@ async function mountRealPanel() {
   // The host asserts the environment is ready, exactly as CopilotPanelMount does.
   await host.store.set({ hasCompletedFirstRun: true });
 
-  const view = render(<CopilotPanel host={host} initialCase={{ kind: 'new' }} />);
+  const view = render(<CopilotPanel host={host} initialCase={says === 'a new chat' ? { kind: 'new' } : undefined} />);
   // It shows nothing until the stored data is its account's.
-  await waitFor(() => expect(view.container.querySelector('textarea')).not.toBeNull());
+  if (says === 'a new chat') await waitFor(() => expect(view.container.querySelector('textarea')).not.toBeNull());
   return view;
 }
 
@@ -265,15 +268,10 @@ describe('sign-out leaves nothing of the previous user behind', () => {
     });
 
     // State a signed-in session would have accumulated.
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}conversations`, JSON.stringify({ 'case-1': [] }));
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}conversationTitles`, JSON.stringify({ 'case-1': 'A' }));
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}pinnedCases`, JSON.stringify(['case-1']));
+    putPanelState('u1', { conversations: { 'case-1': [] }, conversationTitles: { 'case-1': 'A' }, pinnedCases: ['case-1'] });
     localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}sessionId`, JSON.stringify('sess-1'));
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}faultmaven_current_case`, JSON.stringify('case-1'));
-    localStorage.setItem(
-      `${PANEL_STORAGE_NAMESPACE}faultmaven_case_cache`,
-      JSON.stringify({ cases: [{ case_id: 'case-1', title: 'PREVIOUS USER SECRET CASE' }], timestamp: Date.now() }),
-    );
+    putOpenCase('u1', 'case-1');
+    putCaseList('u1', [{ case_id: 'case-1', title: 'PREVIOUS USER SECRET CASE' }]);
     expect(panelNamespaceKeys().length).toBeGreaterThan(0);
 
     await act(async () => {
@@ -293,7 +291,7 @@ describe('sign-out leaves nothing of the previous user behind', () => {
     await waitFor(() => {
       expect(container.textContent).not.toMatch(/connecting to faultmaven/i);
     });
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}conversations`, JSON.stringify({ 'case-9': [] }));
+    putPanelState('u1', { conversations: { 'case-9': [] } });
 
     await act(async () => {
       signOutTheSession();
@@ -315,13 +313,7 @@ describe('sign-out leaves nothing of the previous user behind', () => {
       expect(container.textContent).not.toMatch(/connecting to faultmaven/i);
     });
 
-    localStorage.setItem(
-      `${PANEL_STORAGE_NAMESPACE}faultmaven_case_cache`,
-      JSON.stringify({
-        cases: [{ case_id: 'case-1', title: 'PREVIOUS USER SECRET CASE' }],
-        timestamp: Date.now(),
-      }),
-    );
+    putCaseList('u1', [{ case_id: 'case-1', title: 'PREVIOUS USER SECRET CASE' }]);
 
     await act(async () => {
       signOutTheSession();
@@ -334,6 +326,45 @@ describe('sign-out leaves nothing of the previous user behind', () => {
         .join('\n');
       expect(surviving).not.toMatch(/PREVIOUS USER SECRET CASE/);
     });
+  });
+});
+
+describe("what is stored under a record that names this account, in the panel's full shell", () => {
+  // This app mounts the panel embedded and always says what to open, so the case list, its
+  // pins and the open case are on screen only here. A late save of another browser process
+  // leaves another account's beside this one's (faultmaven#3681).
+  const row = (id: string, title: string) => ({ case_id: id, title, state: 'investigating', user_id: 'u1', driver_id: 'u1',
+    enterprise_id: 'ent-1', created_at: '2027-01-02T00:00:00Z', updated_at: '2027-01-02T00:00:00Z' });
+
+  async function mountOver(owner: string) {
+    const sent: SentRequest[] = [];
+    vi.stubGlobal('fetch', stubBackend(sent, (r) => {
+      if (r.path === '/api/v1/cases') return json({ cases: [row('case-own', 'Own, of the server')], total_count: 1 });
+      if (r.path === '/api/v1/cases/case-open') return json(row('case-open', 'The open case'));
+      return undefined;
+    }));
+    putDataOwner('u1');
+    putPanelState('u1', { pinnedCases: ['case-own', 'case-open'] });
+    putOpenCase(owner, 'case-open');
+    putCaseList(owner, [row('case-open', 'Of the stored list')]);
+    // As a page that has just loaded: a test before this one left a new chat open.
+    useAppStore.setState({ activeCaseId: null, activeCase: null, hasUnsavedNewChat: false });
+    await mountRealPanel({ host: 'says nothing' });
+    return () => sent.map((r) => r.path);
+  }
+
+  it("another account's case list and open case are neither shown nor asked for, and this one's pin is there", async () => {
+    const asked = await mountOver('u2');
+    const pinned = await screen.findByRole('region', { name: /^pinned/i });
+    expect(pinned).toHaveTextContent('Own, of the server');
+    expect(document.body).not.toHaveTextContent('Of the stored list');
+    expect(asked().filter((path) => path.includes('case-open'))).toEqual([]);
+  });
+
+  it("this account's own are taken", async () => {
+    const asked = await mountOver('u1');
+    expect(await screen.findByRole('region', { name: /^pinned/i })).toHaveTextContent('Of the stored list');
+    await waitFor(() => expect(asked()).toContain('/api/v1/cases/case-open'));
   });
 });
 

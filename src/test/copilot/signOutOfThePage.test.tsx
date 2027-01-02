@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { AuthState } from '../../lib/auth/types';
 import { AUTH_STATE_STORAGE_KEY as ROW } from '../../lib/auth/crossTab';
 import { OTHER_AUTH_STATE as B, TEST_AUTH_STATE as A, TEST_PROFILE } from '../support/authFixtures';
+import { putCaseList, putDataOwner, putOpenCase, putPanelState, savedTitles } from '../support/panelState';
 
 /**
  * A page that loaded the panel is told of every sign-out, and the stored data is one
@@ -49,8 +50,8 @@ async function openTab() {
     await authManager.saveAuthState(as);
     profile.mockResolvedValue(profileOf(as));
   };
-  const openPanel = async (arrives = true, Mode: typeof StrictMode | typeof Fragment = Fragment) => {
-    const view = render(<Mode><MemoryRouter><Mount initialCase={{ kind: 'new' }} /></MemoryRouter></Mode>);
+  const openPanel = async (arrives = true, Mode: typeof StrictMode | typeof Fragment = Fragment, caseId?: string) => {
+    const view = render(<Mode><MemoryRouter><Mount initialCase={caseId ? { kind: 'existing', caseId } : { kind: 'new' }} /></MemoryRouter></Mode>);
     if (arrives) await act(() => import(PACKAGE));
     await settle();
     return view;
@@ -82,6 +83,19 @@ function gatePackage() {
     return { ...real, accountSignedOut: seen.told.mockImplementation(real.accountSignedOut) };
   });
   return seen;
+}
+/** From here on `localStorage` takes no write that `refuses` names. Returns the real one, to put back. */
+function refuse(refuses: (key: string, value: string) => boolean) {
+  const real = localStorage;
+  const setItem = (key: string, value: string) => {
+    if (refuses(key, value)) throw new DOMException('full', 'QuotaExceededError');
+    real.setItem(key, value);
+  };
+  vi.stubGlobal('localStorage', new Proxy(real, { get: (target, prop) => {
+    const value = prop === 'setItem' ? setItem : (Reflect.get(target, prop) as unknown);
+    return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+  } }));
+  return real;
 }
 const hear = (row: AuthState | null) =>
   act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: ROW, newValue: row && JSON.stringify(row) })); });
@@ -151,7 +165,7 @@ describe('a sign-out on a page whose panel was left', () => {
     expect(mints).toHaveLength(1);
     expect(mints[0]).not.toContain('s-u1');
     expect(mints[0]).not.toContain(alices);
-    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+    expect(savedTitles()).toEqual({ owner: 'u2', titles: { 'case-a': BOBS } });
     expect(stored('sessionId')).toBe('s-u2');
     expect(everywhere()).not.toContain(ALICES);
   });
@@ -176,7 +190,7 @@ describe('a sign-out with the panel mounted', () => {
     expect(container.querySelector('textarea')).not.toBeNull();
     await tab.keep('Kept');
     await pastTheSave();
-    expect(stored('conversationTitles')).toEqual({ 'case-a': 'Kept' });
+    expect(savedTitles()).toEqual({ owner: 'u1', titles: { 'case-a': 'Kept' } });
   });
 });
 
@@ -220,7 +234,7 @@ describe('another account signs in on the same page, with no sign-out before it'
     seen.arrive();
     const tab = await leftByAlice();
     await pastTheSave();
-    expect(stored('conversationTitles')).toEqual({ 'case-a': ALICES });
+    expect(savedTitles()).toEqual({ owner: 'u1', titles: { 'case-a': ALICES } });
     await tab.keep(`${ALICES}, renamed`); // Waits for its save as Bob signs in.
     const keysAsHisRowCame: string[][] = [];
     const set = window.browser!.storage.local.set;
@@ -240,7 +254,7 @@ describe('another account signs in on the same page, with no sign-out before it'
     await tab.openPanel();
     await tab.keep(BOBS);
     await pastTheSave();
-    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+    expect(savedTitles()).toEqual({ owner: 'u2', titles: { 'case-a': BOBS } });
     expect(stored('faultmaven_data_owner_id')).toBe('u2');
     expect(everywhere()).not.toContain(ALICES);
   });
@@ -259,7 +273,7 @@ describe('another account signs in on the same page, with no sign-out before it'
     expect((await tab.memory()).getState()).toMatchObject({ currentUser: { id: 'u1' }, conversationTitles: { 'case-a': ALICES } });
     await pastTheSave();
     expect(panelKeys()).toEqual(before);
-    expect(stored('conversationTitles')).toEqual({ 'case-a': ALICES });
+    expect(savedTitles()).toEqual({ owner: 'u1', titles: { 'case-a': ALICES } });
   });
 
   it('whom another tab signed in meanwhile keeps the data stored here since', async () => {
@@ -273,7 +287,7 @@ describe('another account signs in on the same page, with no sign-out before it'
     await first.signIn(B); // Before the first tab heard of it.
     await settle();
     expect(memory.getState()).toMatchObject({ currentUser: null, conversationTitles: {} });
-    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+    expect(savedTitles()).toEqual({ owner: 'u2', titles: { 'case-a': BOBS } });
   });
 
   it('a tab that is signed out removes what the account of another tab stored, as it replaces it', async () => {
@@ -285,7 +299,7 @@ describe('another account signs in on the same page, with no sign-out before it'
     (await second.openPanel()).unmount();
     await second.keep(BOBS);
     await pastTheSave();
-    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+    expect(savedTitles()).toEqual({ owner: 'u2', titles: { 'case-a': BOBS } });
     await first.signIn(A);
     expect(panelKeys()).toEqual([]);
   });
@@ -360,7 +374,7 @@ describe('two tabs', () => {
     await second.openPanel();
     await second.keep(BOBS);
     await pastTheSave();
-    expect(stored('conversationTitles')).toEqual({ 'case-a': BOBS });
+    expect(savedTitles()).toEqual({ owner: 'u2', titles: { 'case-a': BOBS } });
     const bobs = stored('faultmaven_client_id') as string;
     expect(everywhere()).not.toContain(ALICES);
 
@@ -379,7 +393,7 @@ describe('two tabs', () => {
   it('a session that ended without a sign-out: the next account opens over none of its data', async () => {
     const first = await leftByAlice();
     await pastTheSave();
-    expect(stored('conversationTitles')).toEqual({ 'case-a': ALICES });
+    expect(savedTitles()).toEqual({ owner: 'u1', titles: { 'case-a': ALICES } });
     const alices = stored('faultmaven_client_id') as string;
     mints = [];
 
@@ -426,15 +440,7 @@ describe('a full localStorage that refuses a write, of which the package is not 
     localStorage.removeItem(ROW); // So his sign-in finds no row to remove her data for.
     const second = await openTab();
     await second.signIn(B);
-    const real = localStorage;
-    const setItem = (key: string, value: string) => {
-      if (refuses(key, value)) throw new DOMException('full', 'QuotaExceededError');
-      real.setItem(key, value);
-    };
-    vi.stubGlobal('localStorage', new Proxy(real, { get: (target, prop) => {
-      const value = prop === 'setItem' ? setItem : (Reflect.get(target, prop) as unknown);
-      return typeof value === 'function' ? (value.bind(target) as unknown) : value;
-    } }));
+    const real = refuse(refuses);
     const view = await second.openPanel();
     await second.keep(BOBS);
     await pastTheSave();
@@ -450,5 +456,58 @@ describe('a full localStorage that refuses a write, of which the package is not 
     await first.openPanel();
     expect(everywhere()).not.toContain(BOBS);
     expect(stored('faultmaven_data_owner_id')).toBe('u1');
+  });
+
+  it('every write, from the first one on: the panel opens all the same, and sends its question', async () => {
+    const tab = await openTab();
+    await tab.signIn(A);
+    refuse((key) => key.startsWith('fm.copilot.'));
+    const view = await tab.openPanel();
+    expect(view.container.querySelector('textarea')).not.toBeNull();
+    await ask(view);
+    await waitFor(() => expect(sent).toContain('u1 POST /api/v1/cases/case-new/turns'));
+    expect(panelKeys()).toEqual([]);
+  });
+});
+
+describe("a late save of another browser process, under a store that says it is Bob's", () => {
+  // The storage of one process reaches another out of order: a save of Alice's that passed
+  // the owner check before Bob's claim lands behind it. Both can read the case `team`.
+  const row = (id: string, question: string) =>
+    ({ id, question, timestamp: '2027-01-02T00:00:00Z', turn_number: 1, position: 0, optimistic: false });
+  const stateOf = (words: string, pin: string) => ({
+    conversations: { team: [row('m1', words)], [pin]: [row('m2', words)] },
+    conversationTitles: { [pin]: words },
+    pinnedCases: [pin],
+  });
+  /** Bob's page, over her open case and case list, and a state that is `state`'s. */
+  async function bobOpensTheTeamsCase(state: () => void) {
+    const tab = await openTab();
+    await tab.signIn(B);
+    putDataOwner('u2');
+    state();
+    putOpenCase('u1', 'alices-case');
+    putCaseList('u1', [{ ...CASE, case_id: 'alices-case', title: ALICES, user_id: 'u1', driver_id: 'u1' }]);
+    answers['GET /api/v1/cases/team'] = () => json({ ...CASE, case_id: 'team', title: 'Checkout', user_id: 'u2', driver_id: 'u2' });
+    answers['GET /api/v1/cases/team/messages'] = () => json({ messages: [], total_count: 0, has_more: false });
+    const { container } = await tab.openPanel(true, Fragment, 'team');
+    await waitFor(() => expect(sent).toContain('u2 GET /api/v1/cases/team/messages'));
+    await settle();
+    expect(container.textContent).not.toContain(ALICES);
+    expect(sent.join()).not.toContain('alices-case');
+    const { conversations, conversationTitles, pinnedCases, activeCaseId } = (await tab.memory()).getState();
+    expect(JSON.stringify([conversations, conversationTitles, activeCaseId])).not.toMatch(/Alice|alices-case/);
+    return { container, held: { pinned: [...pinnedCases], titles: conversationTitles } };
+  }
+
+  it('shows him nothing of hers', async () => {
+    const { held } = await bobOpensTheTeamsCase(() => putPanelState('u1', stateOf(ALICES, 'alices-case')));
+    expect(held).toEqual({ pinned: [], titles: {} });
+  });
+
+  it('his own is there, when the state is his', async () => {
+    const { container, held } = await bobOpensTheTeamsCase(() => putPanelState('u2', stateOf(BOBS, 'bobs-case')));
+    expect(held).toEqual({ pinned: ['bobs-case'], titles: { 'bobs-case': BOBS } });
+    expect(container.textContent).toContain(BOBS);
   });
 });

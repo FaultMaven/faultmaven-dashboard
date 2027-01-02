@@ -23,8 +23,9 @@ import { OTHER_AUTH_STATE, STANDALONE_AUTH_CONFIG, TEST_AUTH_STATE } from '../..
  * (faultmaven#3681): the REAL AuthManager over the REAL storage adapter.
  */
 
-// Spelled out, not imported: what is in people's browsers does not follow a rename.
-const PANEL_KEYS = ['conversationTitles', 'conversations', 'pinnedCases', 'sessionId'].map((k) => `fm.copilot.${k}`);
+// Spelled out, not imported: what is in people's browsers does not follow a rename. The
+// first is a former build's, which stays until a panel opens or the account leaves.
+const PANEL_KEYS = ['conversations', 'faultmaven_case_cache', 'faultmaven_current_case', 'faultmaven_panel_state', 'sessionId'].map((k) => `fm.copilot.${k}`);
 const panelKeys = () => Object.keys(localStorage).filter((k) => k.startsWith('fm.copilot.')).sort();
 
 const json = (body: unknown, status = 200) =>
