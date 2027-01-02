@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useContext } from 'react';
+import { useState, useEffect, useCallback, useContext, type RefCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   getCaseMessages,
@@ -19,7 +19,7 @@ import type {
 import { ReportTab } from './ReportTab';
 import { IssueTab } from './IssueTab';
 import { TranscriptView } from './TranscriptView';
-import { CasePanelMount } from './CasePanelMount';
+import { CasePanelMount, type CasePanelProps } from './CasePanelMount';
 import { StaleNote } from './StaleNote';
 import { CaseArchivedContext, isArchivedRefusal } from '../lib/cases/archive';
 import type { CaseConversationLayout } from '../lib/cases/conversationSurface';
@@ -37,7 +37,8 @@ function fallbackTab(tabs: { id: Tab }[]): Tab {
   return tabs[0].id;
 }
 
-interface CaseTabsProps {
+/** `archived`: no strip and no tab, only the live panel where this component hosts it. */
+interface CaseTabsProps extends CasePanelProps {
   caseId: string;
   caseDetail: CaseDetail;
   /**
@@ -71,10 +72,8 @@ interface CaseTabsProps {
   readOnly: boolean;
   /** Whether the viewer created the case (`isCaseCreator`, decided by the page); see ReportTab. */
   viewerIsCreator: boolean;
-  /** The case is archived: no strip and no tab, only the live panel where this component hosts it. */
-  panelOnly?: boolean;
-  /** Forwarded to the docked panel; see CopilotPanelMount. */
-  onCaseChanged?: (caseId: string) => void;
+  /** What goes when the case is archived (the page moves focus out of it). */
+  withheldRef?: RefCallback<HTMLElement>;
 }
 
 function hypothesisStatusStyle(state: HypothesisState): { color: string; symbol: string } {
@@ -536,7 +535,8 @@ function HypothesesTab({ caseId, caseDetail, revision }: { caseId: string; caseD
   );
 }
 
-export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator, panelOnly = false, onCaseChanged }: CaseTabsProps) {
+export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator, withheldRef, ...panel }: CaseTabsProps) {
+  const { archived = false } = panel;
   const { surface, transcriptTabShown, viewportBounded } = layout;
   // The primitive, not the object: the page hands a new `caseDetail` on every
   // re-read, and only a change the server stamped is worth a refetch.
@@ -674,10 +674,11 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
 
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className={panelOnly ? 'hidden' : 'flex-shrink-0 flex border-b border-fm-border mb-3'}>
-        {(panelOnly ? [] : tabLabels).map(({ id, label }) => (
+      <div className={archived ? 'hidden' : 'flex-shrink-0 flex border-b border-fm-border mb-3'}>
+        {(archived ? [] : tabLabels).map(({ id, label }) => (
           <button
             key={id}
+            ref={withheldRef}
             onClick={() => setActiveTab(id)}
             className={`${tabBtnBase} ${activeTab === id ? tabActive : tabInactive}`}
           >
@@ -704,7 +705,7 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
           costs the user's work. */}
       {transcriptIsLive && (
         <div
-          className={panelOnly || activeTab === 'transcript' ? 'flex-1 min-h-0' : 'hidden'}
+          className={archived || activeTab === 'transcript' ? 'flex-1 min-h-0' : 'hidden'}
           data-testid="transcript-tab-panel"
         >
           {/* `visible` follows the ACTIVE TAB: this arm stays mounted behind
@@ -714,8 +715,9 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
           <CasePanelMount
             caseId={caseId}
             readOnly={readOnly}
-            visible={panelOnly || activeTab === 'transcript'}
-            onCaseChanged={onCaseChanged}
+            place="tab-live"
+            visible={archived || activeTab === 'transcript'}
+            {...panel}
           />
         </div>
       )}
@@ -723,14 +725,14 @@ export function CaseTabs({ caseId, caseDetail, layout, readOnly, viewerIsCreator
           one here; without it the viewport-bounded page would simply clip it.
           The read-only transcript belongs in this container and not in the
           live arm's: it is read, like the report and the evidence beside it. */}
-      {!panelOnly && !(activeTab === 'transcript' && transcriptIsLive) && (
+      {!archived && !(activeTab === 'transcript' && transcriptIsLive) && (
         // A SCROLLER ONLY WHERE THE PAGE IS BOUNDED. Bounding exists to keep a
         // composer above the fold, so on a page with no composer at all the
         // record is long-form content and the PAGE scrolls, as it did before
         // #124. Keeping this scroller there would squeeze a transcript, a
         // report and an evidence list into an inner box a few hundred pixels
         // tall while the window below it sat empty.
-        <div className={viewportBounded ? 'flex-1 min-h-0 overflow-y-auto' : 'flex-1'}>
+        <div ref={withheldRef} className={viewportBounded ? 'flex-1 min-h-0 overflow-y-auto' : 'flex-1'}>
           {/* HIDDEN, not unmounted, for the same reason the live arm is: the
               effect is torn down on unmount, so a glance at Evidence and back
               re-ran `getCaseMessages` from scratch — and it PAGES at 100

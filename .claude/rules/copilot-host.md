@@ -103,8 +103,12 @@ change reaches both or reaches neither.
   `lib/cases/archive`;
   `user-text.ts`: `shared/ui/components/UserText`), and a leaf
   reaches nothing but what the test lists for it.
-- **The one runtime import OF THE ENTRY is dynamic**, in
-  `CopilotPanelMount.tsx`. That is what keeps the shared UI out of the entry
+- **A case deleted here leaves the panel's storage too**: `forgetDeletedCase`
+  (`src/copilot/forgetCase.ts`), called with the account that deleted it, after the
+  server's 2xx only. It loads the package on a page that never had a panel, never
+  rejects, and a failure is a console line: the case is deleted whatever stayed here.
+- **The one runtime import OF THE ENTRY is dynamic**, in `loadCopilotUi`
+  (`pageSingletons.ts`), which the mount and `forgetCase.ts` call. That is what keeps the shared UI out of the entry
   chunk so nothing of it is fetched before sign-in. The exempt subpaths above
   are static and cheap by construction; the rule is about the entry.
   `src/test/copilot/packageImportBoundary.test.ts` enforces all of these.
@@ -135,7 +139,8 @@ change reaches both or reaches neither.
   panel's own sidebar carries a case list, an account row and an "Open
   Dashboard" button — all three of which this app already renders around it,
   and the last of which links to the page the user is already on.
-- **Five tests render the REAL package**: `realPanelMounts.test.tsx`,
+- **Six tests render the REAL package**: `pages/CaseDetailArchivedPanel.test.tsx`,
+  `realPanelMounts.test.tsx`,
   `embeddedChrome.test.tsx`, `signOutRace.test.tsx`, and
   `refreshOutage.test.tsx` and `signOutOfThePage.test.tsx`, which run it on the
   real `AuthManager` too.

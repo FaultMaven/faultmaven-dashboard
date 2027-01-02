@@ -295,8 +295,8 @@ an unknown id:
 - **A quiet re-read that answers 404 or 403 leaves the case** (#208): the viewer
   can no longer read it, so `loadCase` sets the page-level error and drops the
   case, as the initial load does. This holds for every quiet caller (a turn, a
-  hand-off, a refused hand-off, a share change); the read on return is the one
-  exception, and only while a live panel is on the page (below). Any other failure (network,
+  hand-off, a refused hand-off, a share change), but for a rendered panel that
+  is not replaced ("An archived case", below). Any other failure (network,
   5xx) keeps the page as it was: the action that triggered the re-read reports
   its own error. The error view replaces the whole page, unmounting whatever
   the user stood on (after a refused hand-off, the driver's name), so its
@@ -327,22 +327,38 @@ and then nothing below happens.
 - **Its creator keeps two writes**: "Remove" per team, and "Delete case". While
   the case is also `deleting` the deleting notice shows, and neither is offered.
 - **No count, and not the description**: the server sends zeros and a fixed text.
-- ‼ **A live panel on the page is never replaced unasked.** It alone holds a
-  refused question, unsent text or a turn on its way. When a read finds the case
-  archived while this page has a panel mounted, hidden behind a collapsed dock
-  included, the tabs go and the panel stays, with "Open the record" in the header
-  (`panelKept`). The record opens from that button or the panel's own link, which
-  arrives as `onCaseChanged` (`byPanel`).
+- ‼ **The panel of an archived case goes only by "Open the record"**, a reload, or
+  a 404 to the read that the panel's own word started (below). It alone holds a refused
+  question, unsent text or a turn on its way. When a read finds the case archived under a rendered one,
+  hidden behind a collapsed dock included, the tabs go and the panel stays WHERE IT
+  STANDS, whatever the width, the chat preference or the driver say by now
+  (`resolveCasePage`, which holds the table; the panel reports its place,
+  `onPanelAt`). One that is loading or failed holds nothing: the record shows. The
+  panel is told `archived`, so it is read-only whatever its own reads say.
+- **Which answers the page takes** is one condition in `loadCase` (THE RULE in
+  `CaseDetailPage`); beside an archived case it does not ask who started the read. Of
+  one it does not take the page says so (`KEPT_TEXT`: `live`, `gone`), but for a return
+  to a live case, until an answer is taken; a later failure does not replace the
+  sentence. After `gone` the re-reads of a running delete end.
+- **Beside an archived case, a 404 to the read that `onCaseChanged` started is taken**, or
+  to one that superseded it before it settled: the not-found page. The panel closes a
+  case that its own read finds gone, and then tells of it. Every read that settles
+  clears its word (`panelToldRef`), a failed one too. A 403 is not taken: the panel
+  keeps its text. Beside a live case the word changes nothing.
+- **"Open the record"**, the page's button or the panel's link (`onOpenRecord`), reads
+  the case and shows the record if the answer has `archive`. Every answer and every
+  failure ends the asking. Never `onCaseChanged`, which only reads again. What was
+  opened is that `archived_at`'s: archived again later, the panel is kept again.
 - **The read on return**: the case is read again when the page is focused or
   becomes visible, never beside another read of it and not under the Share
   dialog. One `GET /cases/{id}`; the tabs follow `updated_at`, so an unchanged
-  case costs no more. An answer that would take a live panel away (somebody else
-  drives now, 404, 403) is left for the user's next act. A tab whose read answers
-  409 `CASE_ARCHIVED` has the page read the case too (`CaseArchivedContext`).
+  case costs no more. A tab whose read answers 409 `CASE_ARCHIVED` has the page read
+  the case too (`CaseArchivedContext`).
 - **The coming date** (`archives_at`, from 14 days ahead) stands in the header
   card, in the package's words (`archivingNotice`).
 
-Bound by `src/test/pages/CaseDetailArchived.test.tsx`.
+Bound by `src/test/pages/CaseDetailArchived.test.tsx` and, with the real panel,
+`CaseDetailArchivedPanel.test.tsx`.
 
 ### Layout
 

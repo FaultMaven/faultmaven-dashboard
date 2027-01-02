@@ -18,14 +18,23 @@ import { resetDockFitsForTests } from '../../hooks/useDockFits';
 /** The real `matchMedia`, captured once so every restore returns the same thing. */
 const original = globalThis.window?.matchMedia;
 
+let wide = true;
+const watching = new Set<() => void>();
+
+/** The window is resized under a page that is open; inside `act`. */
+export function resizeViewport(kind: 'wide' | 'narrow'): void {
+  wide = kind === 'wide';
+  for (const notify of [...watching]) notify();
+}
+
 export function setViewport(kind: 'wide' | 'narrow'): void {
-  const matches = kind === 'wide';
+  wide = kind === 'wide';
   window.matchMedia = ((query: string) => ({
-    matches,
+    get matches() { return wide; },
     media: query,
     onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
+    addEventListener: (_: string, notify: () => void) => watching.add(notify),
+    removeEventListener: (_: string, notify: () => void) => watching.delete(notify),
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,

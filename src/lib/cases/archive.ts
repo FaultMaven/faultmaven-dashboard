@@ -11,6 +11,12 @@ export { archivingNotice, caseArchivedNotice, OPEN_RECORD_LABEL } from '@faultma
 export const ARCHIVED_DRIVER_TEXT = 'This case is archived, so its driver cannot be changed.';
 export const ARCHIVED_SHARE_TEXT = 'This case is archived, so it cannot be shared with another team.';
 export const ARCHIVED_OPERATOR_TEXT = 'This case is archived. Its content cannot be opened here.';
+/** Under a panel that stays: the record could not be read, or the page did not take an answer. */
+export const KEPT_TEXT = {
+  failed: 'The record could not be opened. Try again.',
+  live: 'This case is no longer archived. Copy what you have not sent, then reload the page.',
+  gone: 'This case can no longer be opened. Copy any unsent text still shown here, then reload the page.',
+};
 
 /** Above the record. The day is the viewer's, written as the package writes it. */
 export function recordNotice(archivedAt: string): string {

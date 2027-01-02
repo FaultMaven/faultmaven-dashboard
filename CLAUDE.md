@@ -99,7 +99,8 @@ src/
 │   └── console/             # OrganizationPanel, AddMemberModal
 ├── copilot/                 # The web host for @faultmaven/copilot-ui (ADR-016 D2): CopilotPanelMount,
 │                            #   webHost, webSession, advertisement, copilotCapability, usePanelAdvertisement,
-│                            #   storeListing (COPILOT_STORE_URL), pageSingletons
+│                            #   storeListing (COPILOT_STORE_URL), pageSingletons (the one package import),
+│                            #   forgetCase (a deleted case leaves the panel's storage)
 ├── context/AuthContext.tsx  # Global auth state, /auth/config detection, capability flags
 ├── hooks/                   # useKBList, useCaseList, useCapabilities, useAvailableScopes, useChatSurface,
 │                            #   useCopilotPresence, useDockFits, useNavigationItems, useTeamSharing
@@ -243,8 +244,8 @@ never one.
   `access=write` — that is the extension's list).
 - **An archived case** (`CaseDetail.archive`) shows its record as plain text in
   place of the tabs and the dock (`ArchivedCase`), and the page sends none of
-  their reads. A live panel already on the page stays until the user opens the
-  record.
+  their reads. A rendered panel already on the page stays where it stands until the
+  user opens the record (`resolveCasePage`).
 - `?tab=` (`?tab=report`, `?tab=issue`) is the cross-frontend linking contract
   with the Copilot: the URL wins when it names a visible tab, and a value the
   strip cannot honour is cleared from the URL (`replace`), never silently
@@ -264,7 +265,7 @@ Detail: `.claude/rules/cases.md`.
 ## The Copilot UI package (ADR-016 / 018 / 019)
 
 - Import `@faultmaven/copilot-ui` by its ENTRY only, and the entry only
-  dynamically, in `src/copilot/CopilotPanelMount.tsx`. The `/contract`,
+  dynamically, in `src/copilot/pageSingletons.ts` (`loadCopilotUi`). The `/contract`,
   `/turn-label`, `/mermaid-config`, `/deleting`, `/archive` and `/user-text` subpaths are the exceptions,
   each through one door (`advertisement.ts`, `copilotCapability.ts`,
   `lib/cases/turnLabel.ts`, `components/MermaidDiagram.tsx`,

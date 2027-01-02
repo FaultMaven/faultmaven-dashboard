@@ -163,3 +163,46 @@ export function resolveCaseConversationLayout(
     viewportBounded: dockPresent || surface === 'tab-live',
   };
 }
+
+/** Where a page's one live panel stands. */
+export type PanelPlace = Exclude<ConversationSurface, 'tab-record'>;
+
+/** Where this case's panel would be: a collapsed dock has it too. */
+export function panelPlaceFor(input: Omit<ConversationSurfaceInput, 'dockOpen'>): PanelPlace | null {
+  const surface = resolveConversationSurface({ ...input, dockOpen: true });
+  return surface === 'tab-record' ? null : surface;
+}
+
+/**
+ * What the case page shows under its header, an archived case included (faultmaven#3576).
+ *
+ * | Archived | Panel rendered | This archive's record opened | Shown | Laid out from |
+ * |---|---|---|---|---|
+ * | no  | any | any | `live`   | the four inputs, as ever |
+ * | yes | no (never, loading, failed) | any | `record` | nothing |
+ * | yes | yes | no  | `kept`   | **where the panel stands** |
+ * | yes | yes | yes | `record` | nothing |
+ *
+ * Which answers the page takes while a panel is kept: THE RULE in `loadCase` (`CaseDetailPage`).
+ */
+export function resolveCasePage({ live, dockOpen, archivedAt, openedAt, panelAt }: {
+  /** The live case's layout, from `resolveCaseConversationLayout`. */
+  live: CaseConversationLayout;
+  dockOpen: boolean;
+  /** `archive.archived_at`; null for a live case. */
+  archivedAt: string | null;
+  /** The `archived_at` whose record the user opened. An undone archive's stands for no later one. */
+  openedAt: string | null;
+  /** Where the RENDERED panel is, as it reports itself; null while it loads, or failed. */
+  panelAt: PanelPlace | null;
+}): { shows: 'live' | 'kept' | 'record'; layout: CaseConversationLayout } {
+  if (archivedAt === null) return { shows: 'live', layout: live };
+  if (panelAt !== null && openedAt !== archivedAt) {
+    const stands = { isDriver: true, prefersExtension: false, dockFits: panelAt === 'dock', dockOpen };
+    return { shows: 'kept', layout: resolveCaseConversationLayout(stands) };
+  }
+  return {
+    shows: 'record',
+    layout: { surface: 'tab-record', dockPresent: false, transcriptTabShown: false, viewportBounded: false },
+  };
+}
