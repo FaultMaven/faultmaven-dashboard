@@ -796,12 +796,49 @@ describe('archived while its panel is on the page', () => {
     textStays(GONE);
   });
 
+  it('the panel tells of a change, and the case answers 403: the text stays', async () => {
+    await archivedUnderText('wide');
+    on(CASE, refusal(403, 'FORBIDDEN'));
+    await changed();
+    textStays(GONE);
+  });
+
+  it.each([
+    ['answers 404', () => {
+      on(CASE, refusal(404, 'CASE_NOT_FOUND'));
+      return changed();
+    }],
+    ['is asked for again by the timer, which answers first', () => {
+      on(CASE, () => new Promise(() => {}));
+      act(() => panel.onCaseChanged!('case-1'));
+      on(CASE, refusal(404, 'CASE_NOT_FOUND'));
+      return act(() => vi.advanceTimersByTimeAsync(2_000));
+    }],
+    ['answers 500, and 404 to the timer', async () => {
+      on(CASE, refusal(500, 'X'));
+      await changed();
+      on(CASE, refusal(404, 'CASE_NOT_FOUND'));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+    }],
+  ])('the panel tells of a change, and the case %s: the not-found page', async (_what, then) => {
+    await archivedUnderText('wide', DELETING);
+    await then();
+    expect(screen.getByRole('link', { name: '← Back to Cases' })).toBeInTheDocument();
+    expect(composer()).toBeNull();
+  });
+
+  it('a change the page has read is over: a 404 to the timer later leaves the text', async () => {
+    await archivedUnderText('wide', DELETING);
+    await changed();
+    on(CASE, refusal(404, 'CASE_NOT_FOUND'));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    textStays(GONE);
+  });
+
   it.each([[404, 'CASE_NOT_FOUND'], [403, 'FORBIDDEN']])('"Open the record", answered %i: says that it is gone, whatever is read next', async (status, code) => {
     await archivedUnderText('wide');
     on(CASE, refusal(status, code));
     await click('Open the record');
-    textStays(GONE);
-    await changed();
     textStays(GONE);
     on(CASE, refusal(500, 'X'));
     await click('Open the record');

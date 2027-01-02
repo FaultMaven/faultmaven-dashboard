@@ -327,19 +327,23 @@ and then nothing below happens.
 - **Its creator keeps two writes**: "Remove" per team, and "Delete case". While
   the case is also `deleting` the deleting notice shows, and neither is offered.
 - **No count, and not the description**: the server sends zeros and a fixed text.
-- ‼ **The panel of an archived case goes only by "Open the record"** or a reload. It
-  alone holds a refused question, unsent text or a turn on its way. When a read finds
-  the case archived under a rendered one, hidden behind a collapsed dock included, the
-  tabs go and the panel stays WHERE IT STANDS, whatever the width, the chat preference
-  or the driver say by now
+- ‼ **The panel of an archived case goes only by "Open the record"**, a reload, or
+  once the panel itself found the case gone. It alone holds a refused question, unsent
+  text or a turn on its way. When a read finds the case archived under a rendered one,
+  hidden behind a collapsed dock included, the tabs go and the panel stays WHERE IT
+  STANDS, whatever the width, the chat preference or the driver say by now
   (`resolveCasePage`, which holds the table; the panel reports its place,
   `onPanelAt`). One that is loading or failed holds nothing: the record shows. The
   panel is told `archived`, so it is read-only whatever its own reads say.
 - **Which answers the page takes** is one condition in `loadCase` (THE RULE in
-  `CaseDetailPage`); beside an archived case it does not ask who started the read. One
-  it does not take leaves a sentence (`KEPT_TEXT`: `live`, `gone`) until an answer is
-  taken; a later failure does not replace it. After `gone` the re-reads of a running
-  delete end.
+  `CaseDetailPage`); beside an archived case it does not ask who started the read. Of
+  one it does not take the page says so (`KEPT_TEXT`: `live`, `gone`), but for a return
+  to a live case, until an answer is taken; a later failure does not replace the
+  sentence. After `gone` the re-reads of a running delete end.
+- **A 404 after `onCaseChanged` is taken**: the not-found page. The panel closes a case
+  that its own read finds gone, and then tells of it. The word of the panel stands
+  until a read says what the case is, whichever read that is (`panelToldRef`). A 403 is
+  not taken: the panel keeps its text.
 - **"Open the record"**, the page's button or the panel's link (`onOpenRecord`), reads
   the case and shows the record if the answer has `archive`. Every answer and every
   failure ends the asking. Never `onCaseChanged`, which only reads again. What was

@@ -250,6 +250,43 @@ describe('undone while the panel is kept, where the live page would move it or s
   });
 });
 
+describe('the panel finds the case of a kept page gone, and closes it', () => {
+  const notFound = () => json({ detail: 'Case not found' }, 404, 'CASE_NOT_FOUND');
+  const isNotFoundPage = async () => {
+    await waitFor(() => expect(screen.queryByTestId('copilot-panel')).not.toBeInTheDocument(), { timeout: 8_000 });
+    expect(screen.getByRole('link', { name: '← Back to Cases' })).toBeInTheDocument();
+    expect(screen.queryByTestId('case-deleting-notice')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  };
+
+  it('by its re-read while a delete runs: the not-found page', async () => {
+    await openWithText();
+    serve({ ...ARCHIVED, deleting: true });
+    await comeBack();
+    expect(unsent()).toHaveTextContent('half a question');
+    answers[CASE] = notFound;
+    await isNotFoundPage();
+  });
+
+  it.each([
+    ['404', notFound],
+    ['409 as the delete ran', () => json({ detail: 'A delete of this case is in progress.' }, 409, 'CASE_DELETE_IN_PROGRESS')],
+  ])('by a turn on its way, answered %s: the not-found page', async (_what, refused) => {
+    await openWithText();
+    let answer!: () => void;
+    answers[TURN] = () => new Promise((resolve) => { answer = () => resolve(refused()); });
+    fireEvent.keyDown(composer()!, { key: 'Enter' });
+    await settle();
+    expect(count(TURN)).toBe(1);
+    serve(ARCHIVED);
+    await comeBack();
+    expect(screen.getByTestId('copilot-panel')).toHaveTextContent('half a question');
+    answers[CASE] = notFound;
+    answer();
+    await isNotFoundPage();
+  });
+});
+
 describe('the page finds it archived with no rendered panel', () => {
   it.each([
     ['still loading', () => new Promise(() => {})],

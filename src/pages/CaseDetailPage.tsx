@@ -133,6 +133,8 @@ export default function CaseDetailPage() {
 
   // The user asked for the record. Whichever read of the case answers last settles it.
   const recordAskedRef = useRef(false);
+  // The panel said that this case changed. Kept until the case is read, by whichever read.
+  const panelToldRef = useRef(false);
 
   // Whether the newest read of the case is still on its way.
   const readingRef = useRef(false);
@@ -162,13 +164,16 @@ export default function CaseDetailPage() {
       const asked = recordAskedRef.current;
       recordAskedRef.current = false;
       const unreadable = !detail && isCaseUnreadable(failure);
-      // THE RULE for a rendered panel, whose text and turn are nowhere else. Of an
-      // archived case, no answer moves or removes it, whoever started the read (but the
-      // initial load); of a live one, none to the read on return or to "Open the record"
-      // does. Such an answer (404/403, or a live case whose panel would stand elsewhere
-      // or nowhere) is not taken, and the page says so, but for a return to a live case.
+      // THE RULE for a rendered panel, whose text and turn are nowhere else. Beside an
+      // archived case no answer that would move or remove it (404/403, or a live case laid
+      // out otherwise) is taken, whoever started the read; beside a live one, none to the
+      // read on return or to "Open the record". The page then says so, but for a return to
+      // a live case. The exception: a 404 once the panel told of a change is taken, as the
+      // panel by itself closes a case that is gone.
       const { archived, goesWith } = panelRef.current!;
-      const guarded = !opts.withSpinner && (archived || opts.onReturn || asked);
+      const told = panelToldRef.current && failure instanceof APIError && failure.statusCode === 404;
+      if (detail || unreadable) panelToldRef.current = false;
+      const guarded = !opts.withSpinner && !told && (archived || opts.onReturn || asked);
       if (guarded && (detail || unreadable) && goesWith(detail ?? null)) {
         if (archived || asked) setNote(detail ? 'live' : 'gone');
         return;
@@ -190,8 +195,8 @@ export default function CaseDetailPage() {
         // which is what the initial load's error view says. Keeping the stale
         // case on screen would offer a record, and a composer, for a case the
         // server now refuses (#208). Every quiet caller means the same thing by
-        // the re-read, so the rule lives here rather than in each of them,
-        // and THE RULE above is its one exception.
+        // the re-read, so the rule lives here rather than in each of them; only
+        // THE RULE above leaves a live panel.
         setError(failure instanceof Error ? failure.message : 'Failed to load case');
         setCaseDetail(null);
       } else if (asked) {
@@ -218,10 +223,10 @@ export default function CaseDetailPage() {
   // Closed, not just hidden: it must not reopen by itself when `deleting` clears.
   if ((deleting || archive) && showShareModal) setShowShareModal(false);
 
-  // What `deleting` or an archive withholds (Share, its modal, the tabs, the panel),
-  // and what an archive put there and its undo removes (the record), can unmount under
-  // the user's focus; it then moves to the notice, not to <body>. A ref cleanup runs
-  // before the node is removed, and reads the render being committed.
+  // What `deleting` or an archive withholds (Share, its modal, the panel) can
+  // unmount under the user's focus; it then moves to the notice, not to <body>. A
+  // ref cleanup runs before the node is removed, and reads the render being
+  // committed. So too with the tabs, and with the record as an undo removes it.
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const withholding = deleting || !!archive;
   const withholdingRef = useRef(withholding);
@@ -235,8 +240,8 @@ export default function CaseDetailPage() {
   }, []);
 
   // A delete of the shown case is running (contract 14.15.0, faultmaven#2341):
-  // re-read it QUIETLY on copilot's schedule until it is gone (404/403: the
-  // error view, or `gone`), `deleting` clears, or the schedule ends (the page stays
+  // re-read it QUIETLY on copilot's schedule until it is gone (404/403, the
+  // error view or `gone`), `deleting` clears, or the schedule ends (the page stays
   // read-only until the next read). Keyed on the SHOWN case and armed only once
   // it is the route's and no spinner load runs: `loadCase` keeps the previous
   // case on screen while the next one loads, and a quiet read superseding that
@@ -266,13 +271,14 @@ export default function CaseDetailPage() {
 
   const handleCaseChanged = useCallback(
     (changedId: string) => {
-      if (changedId === shownCaseId) void loadCase();
+      if (changedId !== shownCaseId) return;
+      panelToldRef.current = true;
+      void loadCase();
     },
     [shownCaseId, loadCase]
   );
 
-  // "Open the record", the page's or the panel's, which can have another case open: that
-  // one's page has its record. This one's replaces the panel if the read says archived.
+  // The panel can have another case open: that one's page has its record.
   const openRecord = useCallback(
     (id: string) => {
       if (id !== shownCaseId) return void navigate(`/cases/${id}`);
