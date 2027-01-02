@@ -272,17 +272,13 @@ describe('CopilotPanelMount', () => {
     // Nor does it DELETE one. Whatever the panel last persisted is the panel's;
     // `initialCase` wins over the restore inside the package, so a host that
     // reached in to clear it would be fighting a race it has already won.
-    localStorage.setItem(
-      `${PANEL_STORAGE_NAMESPACE}faultmaven_current_case`,
-      JSON.stringify('case-old'),
-    );
+    const pointer = JSON.stringify({ owner: 'u1', caseId: 'case-old' });
+    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}faultmaven_current_case`, pointer);
 
     mount(NEW_INVESTIGATION);
     await screen.findByTestId('shared-copilot-ui');
 
-    expect(localStorage.getItem(`${PANEL_STORAGE_NAMESPACE}faultmaven_current_case`)).toBe(
-      JSON.stringify('case-old'),
-    );
+    expect(localStorage.getItem(`${PANEL_STORAGE_NAMESPACE}faultmaven_current_case`)).toBe(pointer);
   });
 
   it('clears nothing when it unmounts', async () => {

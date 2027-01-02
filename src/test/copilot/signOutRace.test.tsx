@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 
 // NO mock of '@faultmaven/copilot-ui'. The purge under test is the package's.
 import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
+import { putOpenCase, putPanelState } from '../support/panelState';
 
 /**
  * Sign-out and unmount, at the same instant, through the real mount.
@@ -131,9 +132,8 @@ describe('signing out while the shell unmounts the panel', () => {
   it('purges every fm.copilot.* key, with the store still installed', async () => {
     const { unmount } = await mountPanel();
 
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}conversations`, JSON.stringify({ c: [] }));
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}pinnedCases`, JSON.stringify(['c']));
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}faultmaven_current_case`, JSON.stringify('c'));
+    putPanelState('u1', { conversations: { c: [] }, pinnedCases: ['c'] });
+    putOpenCase('u1', 'c');
     expect(panelKeys().length).toBeGreaterThan(0);
 
     // Both, in the order the shell produces them.
@@ -151,7 +151,7 @@ describe('signing out while the shell unmounts the panel', () => {
     // The symptom of the old ordering: four `No HostStore installed` throws as
     // each purge step reached for a store the unmount had already removed.
     const { unmount } = await mountPanel();
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}conversations`, JSON.stringify({ c: [] }));
+    putPanelState('u1', { conversations: { c: [] } });
 
     await act(async () => {
       for (const listener of [...onAuthClearedListeners]) listener();

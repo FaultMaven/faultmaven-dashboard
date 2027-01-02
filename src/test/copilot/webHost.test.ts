@@ -29,33 +29,33 @@ describe('web host store', () => {
 
   it('namespaces its keys away from the auth storage adapter', async () => {
     const store = createWebHostStore();
-    await store.set({ conversationTitles: { 'case-1': 'Disk full' } });
+    const state = { owner: 'u1', conversationTitles: { 'case-1': 'Disk full' } };
+    await store.set({ faultmaven_panel_state: state });
 
-    expect(localStorage.getItem(`${PANEL_STORAGE_NAMESPACE}conversationTitles`)).toBe(
-      JSON.stringify({ 'case-1': 'Disk full' }),
-    );
+    expect(localStorage.getItem(`${PANEL_STORAGE_NAMESPACE}faultmaven_panel_state`)).toBe(JSON.stringify(state));
     // The Dashboard's own adapter writes `faultmaven_*`. A collision would let
     // the panel's persistence and this app's session overwrite each other.
     expect(PANEL_STORAGE_NAMESPACE.startsWith('faultmaven_')).toBe(false);
-    expect(localStorage.getItem('conversationTitles')).toBeNull();
+    expect(localStorage.getItem('faultmaven_panel_state')).toBeNull();
   });
 
   it('round-trips structured values rather than stringifying them', async () => {
     const store = createWebHostStore();
-    await store.set({ pinnedCases: ['a', 'b'], sidebarCollapsed: true, count: 3 });
+    const state = { owner: 'u1', pinnedCases: ['a', 'b'] };
+    await store.set({ faultmaven_panel_state: state, sidebarCollapsed: true, count: 3 });
 
-    expect(await store.get(['pinnedCases', 'sidebarCollapsed', 'count'])).toEqual({
-      pinnedCases: ['a', 'b'],
+    expect(await store.get(['faultmaven_panel_state', 'sidebarCollapsed', 'count'])).toEqual({
+      faultmaven_panel_state: state,
       sidebarCollapsed: true,
       count: 3,
     });
   });
 
   it('OMITS absent keys instead of returning undefined entries', async () => {
-    // `useDataRecovery` distinguishes "no conversations cached" from "an empty
-    // cache" by key PRESENCE, and extension `storage.local` behaves this way. A
-    // store that returned `{conversations: undefined}` would make the hydrate
-    // path think it had a cache.
+    // The package reads back by key PRESENCE that another account's data is gone,
+    // and extension `storage.local` behaves this way. A store that returned
+    // `{sessionId: undefined}` would tell it that the key is still there, and the
+    // panel would not open.
     const store = createWebHostStore();
     await store.set({ present: 1 });
 
@@ -66,7 +66,7 @@ describe('web host store', () => {
 
   it('removes keys', async () => {
     const store = createWebHostStore();
-    await store.set({ faultmaven_current_case: 'case-9' });
+    await store.set({ faultmaven_current_case: { owner: 'u1', caseId: 'case-9' } });
     await store.remove(['faultmaven_current_case']);
 
     expect(await store.get(['faultmaven_current_case'])).toEqual({});
@@ -75,24 +75,24 @@ describe('web host store', () => {
   it('notifies subscribers when another tab writes a watched key', () => {
     const store = createWebHostStore();
     const onChange = vi.fn();
-    const unsubscribe = store.subscribe(['conversations'], onChange);
+    const unsubscribe = store.subscribe(['faultmaven_panel_state'], onChange);
 
-    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}conversations`, JSON.stringify({ x: [] }));
+    localStorage.setItem(`${PANEL_STORAGE_NAMESPACE}faultmaven_panel_state`, JSON.stringify({ owner: 'u1' }));
     window.dispatchEvent(
       new StorageEvent('storage', {
-        key: `${PANEL_STORAGE_NAMESPACE}conversations`,
-        newValue: JSON.stringify({ x: [] }),
+        key: `${PANEL_STORAGE_NAMESPACE}faultmaven_panel_state`,
+        newValue: JSON.stringify({ owner: 'u1' }),
       }),
     );
 
-    expect(onChange).toHaveBeenCalledWith({ conversations: { x: [] } });
+    expect(onChange).toHaveBeenCalledWith({ faultmaven_panel_state: { owner: 'u1' } });
     unsubscribe();
   });
 
   it('ignores keys it was not asked about', () => {
     const store = createWebHostStore();
     const onChange = vi.fn();
-    const unsubscribe = store.subscribe(['conversations'], onChange);
+    const unsubscribe = store.subscribe(['faultmaven_panel_state'], onChange);
 
     window.dispatchEvent(
       new StorageEvent('storage', {
@@ -110,13 +110,13 @@ describe('web host store', () => {
     // mine" would leave the panel holding state that no longer exists.
     const store = createWebHostStore();
     const onChange = vi.fn();
-    const unsubscribe = store.subscribe(['conversations', 'pinnedCases'], onChange);
+    const unsubscribe = store.subscribe(['faultmaven_panel_state', 'faultmaven_current_case'], onChange);
 
     window.dispatchEvent(new StorageEvent('storage', { key: null }));
 
     expect(onChange).toHaveBeenCalledWith({
-      conversations: undefined,
-      pinnedCases: undefined,
+      faultmaven_panel_state: undefined,
+      faultmaven_current_case: undefined,
     });
     unsubscribe();
   });
@@ -124,11 +124,11 @@ describe('web host store', () => {
   it('stops notifying after unsubscribe', () => {
     const store = createWebHostStore();
     const onChange = vi.fn();
-    store.subscribe(['conversations'], onChange)();
+    store.subscribe(['faultmaven_panel_state'], onChange)();
 
     window.dispatchEvent(
       new StorageEvent('storage', {
-        key: `${PANEL_STORAGE_NAMESPACE}conversations`,
+        key: `${PANEL_STORAGE_NAMESPACE}faultmaven_panel_state`,
         newValue: '{}',
       }),
     );
@@ -141,8 +141,8 @@ describe('web host endpoints', () => {
   it('resolves the SAME-ORIGIN deployment to an absolute origin', async () => {
     // The Kubernetes Dashboard ships `VITE_API_URL=""` and proxies `/api/*`, so
     // `config.apiUrl` is deliberately the empty string. This app's own client
-    // builds relative URLs from it and they resolve; the shared UI composes
-    // `new URL(`${baseUrl}/api/v1/…`)`, and `new URL('/api/v1/cases')` THROWS.
+    // builds relative URLs from it and they resolve; the shared UI's
+    // transport throws on an origin that is not absolute.
     //
     // The result was silent: the transcript rendered empty, cases never listed,
     // async turns never polled. Every browser smoke of this branch used an
