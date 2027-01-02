@@ -6,7 +6,7 @@ import { CaseStageCell } from '../components/CaseStageCell';
 import { caseTurnCount } from '../lib/cases/turnLabel';
 import { CASE_DELETING_NOTICE, nextDeletingReread } from '../lib/cases/deleting';
 import {
-  archivingNotice, caseArchivedNotice, CaseArchivedContext, isArchivedRefusal, OPEN_RECORD_LABEL, recordNotice, UNDONE_TEXT,
+  archivingNotice, caseArchivedNotice, CaseArchivedContext, isArchivedRefusal, OPEN_RECORD_LABEL, KEPT_TEXT, recordNotice,
 } from '../lib/cases/archive';
 import { ArchivedCase } from '../components/ArchivedCase';
 import { CaseTabs } from '../components/CaseTabs';
@@ -72,13 +72,11 @@ export default function CaseDetailPage() {
   const [exportError, setExportError] = useState<string | null>(null);
 
   // Where this page's panel stands, by its own word: null while it loads or failed.
-  // What it holds (a refused question, unsent text, a turn on its way) is nowhere
-  // else, so an archived case's record waits for the user (`resolveCasePage`).
   const [panelAt, setPanelAt] = useState<PanelPlace | null>(null);
   // The `archived_at` of this case whose record the user opened.
   const [openedAt, setOpenedAt] = useState<string | null>(null);
-  // Why the panel stays though the user asked for the record, or the archiving is undone.
-  const [note, setNote] = useState<'failed' | 'live' | null>(null);
+  // Why the panel stays: see THE RULE in `loadCase`. 'failed' never replaces the other two.
+  const [note, setNote] = useState<keyof typeof KEPT_TEXT | null>(null);
 
   const dockFits = useDockFits();
   const prefersExtension = usePrefersExtensionForChat();
@@ -123,17 +121,14 @@ export default function CaseDetailPage() {
   // cap counts from the request that first saw `deleting`, request time included.
   const shownReadSentAtRef = useRef(0);
 
-  // Neither the read on return nor "Open the record" may take the panel away with the
-  // text or the turn in it: an answer that would (404/403, or a live case whose panel
-  // would stand elsewhere or nowhere) is not taken. One with `archive` never does.
   const viewerId = authState?.user?.user_id;
-  const panelRef = useRef<{ panelAt: PanelPlace | null; archived: boolean; staysFor: (detail: CaseDetail) => boolean } | null>(null);
+  // `goesWith`: whether this answer (null: 404 or 403) would move or remove a rendered panel.
+  const panelRef = useRef<{ archived: boolean; goesWith: (detail: CaseDetail | null) => boolean } | null>(null);
   panelRef.current = {
-    panelAt,
     archived: !!caseDetail?.archive,
-    staysFor: (detail) =>
-      !panelAt || !!detail.archive ||
-      panelPlaceFor({ isDriver: isCaseDriver(detail, viewerId), prefersExtension, dockFits }) === panelAt,
+    goesWith: (detail) =>
+      panelAt !== null && !detail?.archive &&
+      (!detail || panelPlaceFor({ isDriver: isCaseDriver(detail, viewerId), prefersExtension, dockFits }) !== panelAt),
   };
 
   // The user asked for the record. Whichever read of the case answers last settles it.
@@ -159,24 +154,31 @@ export default function CaseDetailPage() {
         recordAskedRef.current = false;
       }
       const sentAt = Date.now();
-      try {
-        const detail = await getCaseDetail(caseId);
-        if (reqId !== reqIdRef.current) return; // superseded by a newer load
-        const asked = recordAskedRef.current;
-        recordAskedRef.current = false;
-        if ((opts.onReturn || asked) && !panelRef.current?.staysFor(detail)) {
-          if (asked || panelRef.current?.archived) setNote('live');
-          return;
-        }
+      let failure: unknown;
+      const detail = await getCaseDetail(caseId).catch((err: unknown) => void (failure = err));
+      if (reqId !== reqIdRef.current) return; // superseded by a newer load
+      readingRef.current = false;
+      if (opts.withSpinner) setLoading(false);
+      const asked = recordAskedRef.current;
+      recordAskedRef.current = false;
+      const unreadable = !detail && isCaseUnreadable(failure);
+      // THE RULE for a rendered panel, whose text and turn are nowhere else. Of an
+      // archived case, no answer moves or removes it, whoever started the read (but the
+      // initial load); of a live one, none to the read on return or to "Open the record"
+      // does. Such an answer (404/403, or a live case whose panel would stand elsewhere
+      // or nowhere) is not taken, and the page says so, but for a return to a live case.
+      const { archived, goesWith } = panelRef.current!;
+      const guarded = !opts.withSpinner && (archived || opts.onReturn || asked);
+      if (guarded && (detail || unreadable) && goesWith(detail ?? null)) {
+        if (archived || asked) setNote(detail ? 'live' : 'gone');
+        return;
+      }
+      if (detail) {
         shownReadSentAtRef.current = sentAt;
         setCaseDetail(detail);
         setNote(null);
         if (asked && detail.archive) setOpenedAt(detail.archive.archived_at);
-      } catch (err) {
-        if (reqId !== reqIdRef.current) return;
-        const asked = recordAskedRef.current;
-        recordAskedRef.current = false;
-        if (asked) setNote('failed');
+      } else if (opts.withSpinner || unreadable) {
         // The initial load owns the page-level error (which swaps the whole
         // page for an error view) for ANY failure. A quiet re-read — after a
         // turn, a hand-off, a refused hand-off, a team-share change — must not
@@ -188,17 +190,12 @@ export default function CaseDetailPage() {
         // which is what the initial load's error view says. Keeping the stale
         // case on screen would offer a record, and a composer, for a case the
         // server now refuses (#208). Every quiet caller means the same thing by
-        // the re-read, so the rule lives here rather than in each of them; only
-        // the read on return and the one for the record leave a live panel.
-        if (opts.withSpinner || (isCaseUnreadable(err) && !((opts.onReturn || asked) && panelRef.current?.panelAt))) {
-          setError(err instanceof Error ? err.message : 'Failed to load case');
-          setCaseDetail(null);
-        }
-      } finally {
-        if (reqId === reqIdRef.current) {
-          readingRef.current = false;
-          if (opts.withSpinner) setLoading(false);
-        }
+        // the re-read, so the rule lives here rather than in each of them,
+        // and THE RULE above is its one exception.
+        setError(failure instanceof Error ? failure.message : 'Failed to load case');
+        setCaseDetail(null);
+      } else if (asked) {
+        setNote((known) => known ?? 'failed');
       }
     },
     [caseId]
@@ -238,14 +235,14 @@ export default function CaseDetailPage() {
   }, []);
 
   // A delete of the shown case is running (contract 14.15.0, faultmaven#2341):
-  // re-read it QUIETLY on copilot's schedule until it is gone (404/403, the
-  // error view), `deleting` clears, or the schedule ends (the page stays
+  // re-read it QUIETLY on copilot's schedule until it is gone (404/403: the
+  // error view, or `gone`), `deleting` clears, or the schedule ends (the page stays
   // read-only until the next read). Keyed on the SHOWN case and armed only once
   // it is the route's and no spinner load runs: `loadCase` keeps the previous
   // case on screen while the next one loads, and a quiet read superseding that
   // load would leave the page on the spinner. A superseded re-read still
   // schedules the next; a newer read that clears `deleting` disarms this.
-  const deletingCaseId = deleting && !loading && shownCaseId === caseId ? shownCaseId : null;
+  const deletingCaseId = deleting && !loading && note !== 'gone' && shownCaseId === caseId ? shownCaseId : null;
   useEffect(() => {
     if (!deletingCaseId) return;
     const firstSeenSentAt = shownReadSentAtRef.current;
@@ -582,11 +579,7 @@ export default function CaseDetailPage() {
             <p className="mt-2 text-xs text-fm-critical">{exportError}</p>
           )}
 
-          {note && (
-            <p role="alert" className="mt-2 text-xs text-fm-critical">
-              {note === 'failed' ? 'The record could not be opened. Try again.' : UNDONE_TEXT}
-            </p>
-          )}
+          {note && <p role="alert" className="mt-2 text-xs text-fm-critical">{KEPT_TEXT[note]}</p>}
 
           {/* Meta row */}
           <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-fm-text-tertiary">

@@ -295,8 +295,8 @@ an unknown id:
 - **A quiet re-read that answers 404 or 403 leaves the case** (#208): the viewer
   can no longer read it, so `loadCase` sets the page-level error and drops the
   case, as the initial load does. This holds for every quiet caller (a turn, a
-  hand-off, a refused hand-off, a share change); the read on return is the one
-  exception, and only while a live panel is on the page (below). Any other failure (network,
+  hand-off, a refused hand-off, a share change), but for a rendered panel that
+  is not replaced ("An archived case", below). Any other failure (network,
   5xx) keeps the page as it was: the action that triggered the re-read reports
   its own error. The error view replaces the whole page, unmounting whatever
   the user stood on (after a refused hand-off, the driver's name), so its
@@ -327,26 +327,28 @@ and then nothing below happens.
 - **Its creator keeps two writes**: "Remove" per team, and "Delete case". While
   the case is also `deleting` the deleting notice shows, and neither is offered.
 - **No count, and not the description**: the server sends zeros and a fixed text.
-- ‼ **A rendered panel is never replaced unasked.** It alone holds a refused
-  question, unsent text or a turn on its way. When a read finds the case archived
-  under one, hidden behind a collapsed dock included, the tabs go and the panel stays
-  WHERE IT STANDS, whatever the width, the chat preference or the driver say by now
+- ‼ **The panel of an archived case goes only by "Open the record"** or a reload. It
+  alone holds a refused question, unsent text or a turn on its way. When a read finds
+  the case archived under a rendered one, hidden behind a collapsed dock included, the
+  tabs go and the panel stays WHERE IT STANDS, whatever the width, the chat preference
+  or the driver say by now
   (`resolveCasePage`, which holds the table; the panel reports its place,
   `onPanelAt`). One that is loading or failed holds nothing: the record shows. The
   panel is told `archived`, so it is read-only whatever its own reads say.
+- **Which answers the page takes** is one condition in `loadCase` (THE RULE in
+  `CaseDetailPage`); beside an archived case it does not ask who started the read. One
+  it does not take leaves a sentence (`KEPT_TEXT`: `live`, `gone`) until an answer is
+  taken; a later failure does not replace it. After `gone` the re-reads of a running
+  delete end.
 - **"Open the record"**, the page's button or the panel's link (`onOpenRecord`), reads
-  the case and shows the record if the answer has `archive`; a read that fails, 404 and
-  403 included, says so and leaves the panel. Never `onCaseChanged`, which only reads again. What was opened
-  is that `archived_at`'s: archived again later, the panel is kept again.
+  the case and shows the record if the answer has `archive`. Every answer and every
+  failure ends the asking. Never `onCaseChanged`, which only reads again. What was
+  opened is that `archived_at`'s: archived again later, the panel is kept again.
 - **The read on return**: the case is read again when the page is focused or
   becomes visible, never beside another read of it and not under the Share
   dialog. One `GET /cases/{id}`; the tabs follow `updated_at`, so an unchanged
-  case costs no more. An answer that would take a rendered panel away (404, 403, or a
-  live case whose panel would stand elsewhere or nowhere: somebody else drives now, or
-  a resize while it was kept) is not taken, nor is it when "Open the record" asked. Of
-  an archived case the page then says that it is live again and to reload
-  (`UNDONE_TEXT`), until the next answer it takes. One with `archive` always is. A tab
-  whose read answers 409 `CASE_ARCHIVED` has the page read the case too (`CaseArchivedContext`).
+  case costs no more. A tab whose read answers 409 `CASE_ARCHIVED` has the page read
+  the case too (`CaseArchivedContext`).
 - **The coming date** (`archives_at`, from 14 days ahead) stands in the header
   card, in the package's words (`archivingNotice`).
 

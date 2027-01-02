@@ -183,9 +183,7 @@ export function panelPlaceFor(input: Omit<ConversationSurfaceInput, 'dockOpen'>)
  * | yes | yes | no  | `kept`   | **where the panel stands** |
  * | yes | yes | yes | `record` | nothing |
  *
- * A kept panel holds what the user typed and what was refused, which is nowhere else: only
- * their own "Open the record" moves it. An undo is taken only where it then stands as well
- * (`panelPlaceFor`); else the page says that the case is live and asks for a reload.
+ * Which answers the page takes while a panel is kept: THE RULE in `loadCase` (`CaseDetailPage`).
  */
 export function resolveCasePage({ live, dockOpen, archivedAt, openedAt, panelAt }: {
   /** The live case's layout, from `resolveCaseConversationLayout`. */
