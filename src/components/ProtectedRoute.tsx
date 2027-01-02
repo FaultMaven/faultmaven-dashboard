@@ -19,8 +19,8 @@ interface ProtectedRouteProps {
  * 1. Extension opens /auth/authorize?client_id=...&code_challenge=...
  * 2. User not authenticated → ProtectedRoute saves full URL
  * 3. User redirected to /login
- * 4. User logs in successfully
- * 5. LoginPage checks sessionStorage.oauth_redirect_after_login
+ * 4. LoginPage reads sessionStorage.oauth_redirect_after_login as the login is submitted
+ * 5. User logs in successfully, and the saved URL is dropped
  * 6. User redirected back to /auth/authorize with all original params
  * 7. User sees OAuth consent page
  */

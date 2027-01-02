@@ -166,6 +166,10 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
+      // Read before the sign-in, and dropped once it stands: a page of the former account
+      // that is mounted as it lands saves its own address meanwhile, which is nobody's
+      // destination. A sign-in that fails keeps it for the next try.
+      const destination = sessionStorage.getItem('oauth_redirect_after_login');
       const authState = await devLogin(username.trim());
 
       window.postMessage({
@@ -186,10 +190,9 @@ export default function LoginPage() {
       invalidateAvailableScopes();
       await setAuthState(authState);
 
-      const oauthRedirect = sessionStorage.getItem('oauth_redirect_after_login');
-      if (oauthRedirect) {
-        sessionStorage.removeItem('oauth_redirect_after_login');
-        navigate(oauthRedirect);
+      sessionStorage.removeItem('oauth_redirect_after_login');
+      if (destination) {
+        navigate(destination);
         return;
       }
 

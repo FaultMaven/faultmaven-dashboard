@@ -144,6 +144,8 @@ describe.each(LEAVINGS)('%s', (_name, leave) => {
       if (left) view = page.open();
       await waitFor(() => expect(held[`u2 ${path}`]?.length).toBeGreaterThan(0));
       await answer(`u1 ${path}`);
+      // Before the focus event: a load it starts clears the error.
+      expect(view.result.current.sharing.error).toBeNull();
       const asked = held[`u2 ${SCOPES}`]?.length;
       act(() => { window.dispatchEvent(new Event('focus')); });
       await act(() => new Promise((r) => setTimeout(r, 0)));

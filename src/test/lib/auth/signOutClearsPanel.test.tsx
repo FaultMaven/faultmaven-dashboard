@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 vi.mock('../../../config', () => ({ default: { apiUrl: 'https://api.example.com', inputLimits: {} } }));
 
@@ -8,6 +9,7 @@ vi.mock('../../../config', () => ({ default: { apiUrl: 'https://api.example.com'
 import '../../../lib/storage';
 import { ProtectedRoute } from '../../../components/ProtectedRoute';
 import { AuthProvider, useAuth } from '../../../context/AuthContext';
+import { useTeamSharing } from '../../../hooks/useTeamSharing';
 import { AuthManager, authManager } from '../../../lib/auth/AuthManager';
 import { AUTH_STATE_STORAGE_KEY as ROW } from '../../../lib/auth/crossTab';
 import { readDockCollapsed, writeDockCollapsed } from '../../../lib/cases/dockPreference';
@@ -204,11 +206,124 @@ describe('another account signs in where one is signed in', () => {
     const [[leaving, keys, row, alice, bob], ...more] = told as [string, string[], string, Promise<boolean>, Promise<boolean>][];
     expect([leaving, keys, row, more]).toEqual(['u1', [], 'u1', []]);
     await expect(Promise.all([alice, bob])).resolves.toEqual([false, false]);
-    // No render says signed out between the two.
+    // No render says signed out between the two: no page that reads the scopes is mounted.
     expect([...new Set(renders)].join()).toMatch(/^loading,(u1,)?u2$/);
     expect(authManager.isSigningOut()).toBe(false);
     await expect(authManager.peekAccessToken()).resolves.toBe('tok-bob');
     expect(panelKeys()).toEqual([]);
+  });
+
+  describe('the saved destination', () => {
+    const KEY = 'oauth_redirect_after_login';
+    const SAVED = '/auth/authorize?client_id=ext';
+    /** Answers the sign-in, which waits for it. */
+    let answer: (response: Response) => void;
+    let here = '';
+    let go: (delta: number) => void;
+    function Address() {
+      const { pathname, search } = useLocation();
+      const navigate = useNavigate();
+      useEffect(() => {
+        here = pathname + search;
+        go = navigate;
+      });
+      return null;
+    }
+    /** A page of an account: behind the guard, and it lists teams. */
+    function CasePage() {
+      useTeamSharing();
+      return <p>a case</p>;
+    }
+    const openApp = (path: string) => {
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+        const { pathname } = new URL(String(input));
+        if (pathname.endsWith('/auth/config')) return json(STANDALONE_AUTH_CONFIG);
+        if (/dev-login|exchange/.test(pathname)) return new Promise<Response>((resolve) => { answer = resolve; });
+        return json(pathname.endsWith('/available-scopes') ? { scopes: ['personal'] } : {});
+      }));
+      render(
+        <MemoryRouter initialEntries={[path, '/cases/alices-case']} initialIndex={0}>
+          <AuthProvider>
+            <Address />
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/auth/sso/callback" element={<SSOCallbackPage />} />
+              <Route path="/cases/alices-case" element={<ProtectedRoute><CasePage /></ProtectedRoute>} />
+              <Route path="*" element={<p>landed</p>} />
+            </Routes>
+          </AuthProvider>
+        </MemoryRouter>,
+      );
+    };
+    const signInAsBob = async () => {
+      fireEvent.change(await screen.findByLabelText(/username/i), { target: { value: 'bob' } });
+      fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
+      await waitFor(() => expect(answer).toBeDefined());
+    };
+    beforeEach(() => { answer = undefined!; });
+
+    it.each([
+      ['the login page', '/login', null, /^\/(?!login|cases\/)/],
+      ['the login page, with one saved before', '/login', SAVED, /^\/auth\/authorize\?client_id=ext$/],
+      ["the extension's sign-in", '/login?source=extension', null, /^\/login$/],
+      ['the single sign-on callback', '/auth/sso/callback?code=c1', null, /^\/(?!login|cases\/)/],
+    ])('%s: Forward to a page of the former account before the answer does not send the next one there', async (_name, path, saved, landed) => {
+      await authManager.saveAuthState(TEST_AUTH_STATE);
+      if (saved) sessionStorage.setItem(KEY, saved);
+      openApp(path);
+      if (path.startsWith('/login')) await signInAsBob();
+      else await waitFor(() => expect(answer).toBeDefined());
+      act(() => go(1));
+      expect(await screen.findByText('a case')).toBeInTheDocument();
+      const saves: string[] = [];
+      const real = sessionStorage;
+      vi.stubGlobal('sessionStorage', {
+        getItem: (key: string) => real.getItem(key),
+        removeItem: (key: string) => real.removeItem(key),
+        setItem: (key: string, value: string) => { saves.push(`${key} ${value}`); real.setItem(key, value); },
+      });
+
+      answer(json(tokens));
+
+      await waitFor(() => expect(here).toMatch(landed));
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      expect(here).toMatch(landed);
+      // The sequence this is about: the former account's page did save its address.
+      expect(saves).toContain(`${KEY} /cases/alices-case`);
+      expect(sessionStorage.getItem(KEY)).toBeNull();
+      await expect(authManager.peekAccessToken()).resolves.toBe('tok-bob');
+    });
+
+    it('is kept by a sign-in that fails, and the next try goes there', async () => {
+      sessionStorage.setItem(KEY, SAVED);
+      openApp('/login');
+      await signInAsBob();
+      answer(json({}, 401));
+      expect(await screen.findByText('Login failed')).toBeInTheDocument();
+      expect(sessionStorage.getItem(KEY)).toBe(SAVED);
+
+      answer = undefined!;
+      await signInAsBob();
+      answer(json(tokens));
+      expect(await screen.findByText('landed')).toBeInTheDocument();
+      expect(here).toBe(SAVED);
+      expect(sessionStorage.getItem(KEY)).toBeNull();
+    });
+  });
+
+  it.each([
+    ['cannot be read', () => { vi.spyOn(window.browser!.storage.local, 'get').mockRejectedValue(new Error('storage hiccup')); }],
+    ['is gone', () => { localStorage.removeItem(ROW); }],
+  ])('where the stored row %s, it goes by whom this tab had signed in', async (_name, lose) => {
+    const { manager, seen } = await signedIn();
+    const told = vi.fn();
+    manager.onAuthCleared(told);
+    lose();
+
+    await manager.saveAuthState(OTHER_AUTH_STATE);
+
+    expect(seen).toEqual([[]]);
+    expect(told.mock.calls).toEqual([['u1']]);
   });
 });
 
