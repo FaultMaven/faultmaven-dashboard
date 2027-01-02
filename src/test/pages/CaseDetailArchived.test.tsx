@@ -808,11 +808,11 @@ describe('archived while its panel is on the page', () => {
       on(CASE, refusal(404, 'CASE_NOT_FOUND'));
       return changed();
     }],
-    ['is asked for again by the timer, which answers first', () => {
+    ['is asked for again by the timer, which answers first', async () => {
       on(CASE, () => new Promise(() => {}));
-      act(() => panel.onCaseChanged!('case-1'));
+      await changed(); // That read is on its way for good.
       on(CASE, refusal(404, 'CASE_NOT_FOUND'));
-      return act(() => vi.advanceTimersByTimeAsync(2_000));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
     }],
     ['answers 500, and 404 to the timer', async () => {
       on(CASE, refusal(500, 'X'));
