@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type {
   CopilotPanelProps,
@@ -8,7 +8,7 @@ import type {
 } from '@faultmaven/copilot-ui';
 import { getAccountProfile } from '../lib/auth/functions';
 import { usePanelAdvertisement } from './usePanelAdvertisement';
-import { installPageSingletons, tellOfSignOuts } from './pageSingletons';
+import { installPageSingletons, loadCopilotUi } from './pageSingletons';
 import { createWebHostCapabilities } from './webHost';
 import { createWebSession, hostUserFromProfile } from './webSession';
 
@@ -37,6 +37,14 @@ interface CopilotPanelMountProps {
    * render must not rebuild the panel or its host.
    */
   onCaseChanged?: (caseId: string) => void;
+  /** Both the package's own props. Without `onOpenRecord` the panel navigates to the case. */
+  archived?: CopilotPanelProps['archived'];
+  onOpenRecord?: CopilotPanelProps['onOpenRecord'];
+  /**
+   * Called with `true` once the panel itself is rendered, no longer loading and not
+   * failed, and with `false` as it goes. Stable: an effect input.
+   */
+  onRendered?: (rendered: boolean) => void;
   /**
    * What the panel opens on: a new investigation, or a named case.
    *
@@ -93,6 +101,9 @@ export default function CopilotPanelMount({
   initialCase,
   visible = true,
   onCaseChanged,
+  archived,
+  onOpenRecord,
+  onRendered,
 }: CopilotPanelMountProps) {
   const [panel, setPanel] = useState<{ Panel: PanelComponent; host: WiredHost } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,18 +114,19 @@ export default function CopilotPanelMount({
   // is a path push in this host — where the Dashboard lives, and how it is
   // reached, is the host's business and not the panel's.
   const navigateRef = useRef(navigate);
-  navigateRef.current = navigate;
 
   // Same pattern: the latest handler, reached through a stable function, so the
   // panel is handed one identity for its whole life.
   const onCaseChangedRef = useRef(onCaseChanged);
-  onCaseChangedRef.current = onCaseChanged;
+  useLayoutEffect(() => {
+    navigateRef.current = navigate;
+    onCaseChangedRef.current = onCaseChanged;
+  });
   const notifyCaseChanged = useCallback((id: string) => onCaseChangedRef.current?.(id), []);
 
   useEffect(() => {
     let cancelled = false;
-    const loadedUi = import('@faultmaven/copilot-ui');
-    tellOfSignOuts(loadedUi);
+    const loadedUi = loadCopilotUi();
 
     (async () => {
       // In parallel: the chunk is a network fetch and so is the profile, and
@@ -191,6 +203,14 @@ export default function CopilotPanelMount({
     // the `key` at the case-detail call site.
   }, []);
 
+  // A layout effect: no answer of a read comes between the panel and the word of it.
+  const rendered = panel !== null;
+  useLayoutEffect(() => {
+    if (!rendered) return;
+    onRendered?.(true);
+    return () => onRendered?.(false);
+  }, [rendered, onRendered]);
+
   /**
    * Tell the extension whether a panel is SHOWING here (ADR-018 D0, row 5).
    *
@@ -245,6 +265,8 @@ export default function CopilotPanelMount({
         initialCase={initialCase}
         chrome={DASHBOARD_CHROME}
         onCaseChanged={notifyCaseChanged}
+        archived={archived}
+        onOpenRecord={onOpenRecord}
       />
     </div>
   );

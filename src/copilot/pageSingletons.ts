@@ -1,3 +1,4 @@
+import type * as CopilotUi from '@faultmaven/copilot-ui';
 import type { HostCapabilities } from '@faultmaven/copilot-ui';
 import { authManager } from '../lib/auth/AuthManager';
 
@@ -37,7 +38,7 @@ let installed = false;
  */
 export function installPageSingletons(
   ui: PackageInstallers,
-  capabilities: HostCapabilities,
+  capabilities: Pick<HostCapabilities, 'store' | 'endpoints'>,
 ): void {
   if (installed) return;
   ui.setHostStore(capabilities.store);
@@ -69,6 +70,16 @@ export function tellOfSignOuts(loading: NonNullable<typeof loaded>): void {
     // A load that failed left nothing in memory to forget.
     if (leaving) void loaded?.then((ui) => ui.accountSignedOut(leaving), () => {});
   });
+}
+
+/**
+ * The one runtime import of the package (ADR-016 D3). Dynamic, so a page that neither
+ * mounts a panel nor deletes a case never fetches it.
+ */
+export function loadCopilotUi(): Promise<typeof CopilotUi> {
+  const loading = import('@faultmaven/copilot-ui');
+  tellOfSignOuts(loading);
+  return loading;
 }
 
 /** Test seam: a fresh document is a fresh module, but a test file is not. */

@@ -327,22 +327,30 @@ and then nothing below happens.
 - **Its creator keeps two writes**: "Remove" per team, and "Delete case". While
   the case is also `deleting` the deleting notice shows, and neither is offered.
 - **No count, and not the description**: the server sends zeros and a fixed text.
-- ‼ **A live panel on the page is never replaced unasked.** It alone holds a
-  refused question, unsent text or a turn on its way. When a read finds the case
-  archived while this page has a panel mounted, hidden behind a collapsed dock
-  included, the tabs go and the panel stays, with "Open the record" in the header
-  (`panelKept`). The record opens from that button or the panel's own link, which
-  arrives as `onCaseChanged` (`byPanel`).
+- ‼ **A rendered panel is never replaced unasked.** It alone holds a refused
+  question, unsent text or a turn on its way. When a read finds the case archived
+  under one, hidden behind a collapsed dock included, the tabs go and the panel stays
+  WHERE IT STANDS, whatever the width, the chat preference or the driver say by now
+  (`resolveCasePage`, which holds the table; the panel reports its place,
+  `onPanelAt`). One that is loading or failed holds nothing: the record shows. The
+  panel is told `archived`, so it is read-only whatever its own reads say.
+- **"Open the record"**, the page's button or the panel's link (`onOpenRecord`), reads
+  the case and shows the record if the answer has `archive`; a read that fails says so
+  and leaves the panel. Never `onCaseChanged`, which only reads again. What was opened
+  is that `archived_at`'s: archived again later, the panel is kept again.
 - **The read on return**: the case is read again when the page is focused or
   becomes visible, never beside another read of it and not under the Share
   dialog. One `GET /cases/{id}`; the tabs follow `updated_at`, so an unchanged
-  case costs no more. An answer that would take a live panel away (somebody else
-  drives now, 404, 403) is left for the user's next act. A tab whose read answers
+  case costs no more. An answer that would take a rendered panel away (404, 403, or a
+  live case whose panel would stand elsewhere or nowhere: somebody else drives now, or
+  a resize while it was kept) is left for the user's next act; one with `archive`
+  never does. A tab whose read answers
   409 `CASE_ARCHIVED` has the page read the case too (`CaseArchivedContext`).
 - **The coming date** (`archives_at`, from 14 days ahead) stands in the header
   card, in the package's words (`archivingNotice`).
 
-Bound by `src/test/pages/CaseDetailArchived.test.tsx`.
+Bound by `src/test/pages/CaseDetailArchived.test.tsx` and, with the real panel,
+`CaseDetailArchivedPanel.test.tsx`.
 
 ### Layout
 

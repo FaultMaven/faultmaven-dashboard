@@ -458,7 +458,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
     // Review F2: the one-dynamic-import rule below read the same comments.
     const probe = "import { PANEL_ROOT_CLASS /* import type */ } from '@faultmaven/copilot-ui';\nexport const c = PANEL_ROOT_CLASS;";
     const entry = runtimeEntryReferences({ ...sources, '../../probe.ts': probe });
-    expect(entry.map((ref) => ref.file)).not.toEqual(['../../copilot/CopilotPanelMount.tsx']);
+    expect(entry.map((ref) => ref.file)).not.toEqual(['../../copilot/pageSingletons.ts']);
     expect(entry).toContainEqual(expect.objectContaining({ file: '../../probe.ts', isDynamic: false }));
     // A type-only import of the entry is erased, and stays out of the rule.
     const typeOnly = "import type { HostUser } from '@faultmaven/copilot-ui';\nexport type U = HostUser;";
@@ -469,7 +469,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
     // Delta finding 2: a file was chosen by raw text, so `\u0040…` was never read.
     const escaped = "import { PANEL_ROOT_CLASS } from '\\u0040faultmaven/copilot-ui';\nexport const c = PANEL_ROOT_CLASS;";
     const entry = runtimeEntryReferences({ ...sources, '../../escaped.ts': escaped });
-    expect(entry.map((ref) => ref.file)).not.toEqual(['../../copilot/CopilotPanelMount.tsx']);
+    expect(entry.map((ref) => ref.file)).not.toEqual(['../../copilot/pageSingletons.ts']);
     expect(entry).toContainEqual(expect.objectContaining({ file: '../../escaped.ts', isDynamic: false }));
     // Delta finding 1: a type-only declaration file adds no runtime reference.
     const declaration =
@@ -477,7 +477,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
     expect(runtimeReferences(declaration, 'probe.d.ts')).toEqual([]);
     const withDeclaration = runtimeEntryReferences({ ...sources, '../../types/probe.d.ts': declaration });
     expect(withDeclaration.map((ref) => [ref.file, ref.isDynamic])).toEqual([
-      ['../../copilot/CopilotPanelMount.tsx', true],
+      ['../../copilot/pageSingletons.ts', true],
     ]);
   });
 
@@ -489,7 +489,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
       { specifier: PACKAGE, isDynamic: false, names: [] },
     ]);
     const entry = runtimeEntryReferences({ ...sources, '../../types/probe.d.ts': sideEffect });
-    expect(entry.map((ref) => ref.file)).not.toEqual(['../../copilot/CopilotPanelMount.tsx']);
+    expect(entry.map((ref) => ref.file)).not.toEqual(['../../copilot/pageSingletons.ts']);
     expect(entry).toContainEqual(expect.objectContaining({ file: '../../types/probe.d.ts', isDynamic: false }));
     // Second delta finding 2: `*.d.<ext>.ts` is a declaration-file name too.
     const typeOnly =
@@ -505,7 +505,7 @@ describe('how the Dashboard reaches @faultmaven/copilot-ui', () => {
     // silently widening this rule.
     const runtimeEntry = runtimeEntryReferences();
 
-    expect(runtimeEntry.map((ref) => ref.file)).toEqual(['../../copilot/CopilotPanelMount.tsx']);
+    expect(runtimeEntry.map((ref) => ref.file)).toEqual(['../../copilot/pageSingletons.ts']);
     expect(runtimeEntry[0].isDynamic).toBe(true);
   });
 });

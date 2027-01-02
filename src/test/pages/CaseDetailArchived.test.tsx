@@ -1,6 +1,7 @@
 import { render, screen, act, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import type { CopilotPanelProps } from '@faultmaven/copilot-ui';
 
 /**
  * AN ARCHIVED CASE, and one that will be (faultmaven#3576).
@@ -13,14 +14,18 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 
 const panel = vi.hoisted(() => ({
   onCaseChanged: undefined as undefined | ((id: string) => void),
+  onOpenRecord: undefined as undefined | ((id: string) => void),
+  archived: undefined as undefined | boolean,
 }));
 
 vi.mock('@faultmaven/copilot-ui', async () => {
   const React = await import('react');
-  function Stub({ onCaseChanged }: { onCaseChanged?: (id: string) => void }) {
+  function Stub(props: Pick<CopilotPanelProps, 'onCaseChanged' | 'onOpenRecord' | 'archived'>) {
     React.useEffect(() => {
-      panel.onCaseChanged = onCaseChanged;
-    }, [onCaseChanged]);
+      panel.onCaseChanged = props.onCaseChanged;
+      panel.onOpenRecord = props.onOpenRecord;
+      panel.archived = props.archived;
+    });
     return <textarea aria-label="Composer" />;
   }
   return {
@@ -85,8 +90,8 @@ vi.mock('../../hooks/useCapabilities', () => ({
 }));
 
 import CaseDetailPage from '../../pages/CaseDetailPage';
-import { setViewport } from '../support/viewport';
-import { resetChatSurfaceForTests } from '../../lib/copilot/chatSurfacePreference';
+import { resizeViewport, setViewport } from '../support/viewport';
+import { resetChatSurfaceForTests, setPrefersExtensionForChat } from '../../lib/copilot/chatSurfacePreference';
 
 const ARCHIVED_AT = '2026-12-20T12:00:00Z';
 const RECORD_NOTICE =
@@ -626,12 +631,138 @@ describe('archived while its panel is on the page', () => {
     await open();
     on(CASE, { body: ARCHIVED });
     act(() => composer()!.focus());
-    act(() => panel.onCaseChanged!('case-1'));
+    act(() => panel.onOpenRecord!('case-1'));
     await settle();
     await settle();
     expect(screen.getByTestId('case-record')).toHaveTextContent('The whole record');
     expect(composer()).toBeNull();
     expect(document.activeElement).toBe(screen.getByText(RECORD_NOTICE));
+  });
+
+  it('"Open the record" for another case the user opened in the panel goes to that one\'s page', async () => {
+    await archivedUnderText('wide');
+    on('GET /cases/case-2', { body: { ...ARCHIVED, case_id: 'case-2', title: 'Second case' } });
+    on('GET /cases/case-2/record', { body: { archived_at: ARCHIVED_AT, text: 'The second record' } });
+    act(() => panel.onOpenRecord!('case-2'));
+    await settle();
+    await settle();
+    expect(screen.getByTestId('where')).toHaveTextContent('/cases/case-2');
+    expect(screen.getByTestId('case-record')).toHaveTextContent('The second record');
+    expect(count(RECORD)).toBe(0);
+  });
+
+  it('another case, by the router: nothing of the first one is kept, or opened', async () => {
+    await archivedUnderText('wide');
+    await click('Open the record');
+    on('GET /cases/case-2', { body: { ...LIVE, case_id: 'case-2', title: 'Second case' } });
+    await click('Go to case 2');
+    await settle();
+    expect(composer()).toHaveValue('');
+    fireEvent.change(composer()!, { target: { value: 'of the second' } });
+    // Archived by the same run as the first, whose record was opened.
+    on('GET /cases/case-2', { body: { ...ARCHIVED, case_id: 'case-2', title: 'Second case' } });
+    await comeBack();
+    expect(composer()).toHaveValue('of the second');
+  });
+
+  it.each([
+    ['the read fails', refusal(500, 'X')],
+    ['the connection does', () => Promise.reject(new TypeError('offline'))],
+  ])('"Open the record", and %s: says so, and the panel stays', async (_what, answer) => {
+    await archivedUnderText('wide');
+    on(CASE, answer as Answer);
+    await click('Open the record');
+    expect(screen.getByRole('alert')).toHaveTextContent('The record could not be opened. Try again.');
+    expect(composer()).toHaveValue('half a question');
+    expect(count(RECORD)).toBe(0);
+
+    on(CASE, { body: ARCHIVED });
+    await click('Open the record');
+    await settle();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('case-record')).toHaveTextContent('The whole record');
+  });
+
+  it('"Open the record" of a case that is live again: the live page, with the text', async () => {
+    await archivedUnderText('wide');
+    on(CASE, { body: LIVE });
+    await click('Open the record');
+    expect(composer()).toHaveValue('half a question');
+    expect(screen.getByRole('button', { name: 'Evidence' })).toBeInTheDocument();
+    expect(count(RECORD)).toBe(0);
+  });
+
+  it('"Open the record" counts though a later read answers first', async () => {
+    await archivedUnderText('wide');
+    let slow!: () => void;
+    on(CASE, () => new Promise((resolve) => (slow = () => resolve({ body: LIVE } as never))));
+    await click('Open the record');
+    on(CASE, { body: ARCHIVED });
+    act(() => panel.onCaseChanged!('case-1'));
+    await settle();
+    await settle();
+    expect(screen.getByTestId('case-record')).toBeInTheDocument();
+    await act(async () => slow());
+    await settle();
+    expect(screen.getByTestId('case-record')).toBeInTheDocument();
+  });
+
+  it('opened, undone, and archived again on another day: the new panel is kept until it is asked for', async () => {
+    await archivedUnderText('wide');
+    await click('Open the record');
+    on(CASE, { body: LIVE });
+    await comeBack();
+    expect(screen.queryByTestId('case-record')).not.toBeInTheDocument();
+    fireEvent.change(composer()!, { target: { value: 'another one' } });
+    on(CASE, { body: { ...ARCHIVED, archive: { archived_at: '2026-12-27T12:00:00Z' } } });
+    await comeBack();
+    expect(composer()).toHaveValue('another one');
+    await click('Open the record');
+    expect(composer()).toBeNull();
+  });
+
+  it('undone once the window was resized: the text stays until the user does something', async () => {
+    await archivedUnderText('wide');
+    act(() => resizeViewport('narrow'));
+    on(CASE, { body: LIVE });
+    await comeBack();
+    expect(composer()).toHaveValue('half a question');
+    act(() => resizeViewport('wide'));
+    await comeBack();
+    expect(composer()).toHaveValue('half a question');
+    expect(screen.getByRole('button', { name: 'Evidence' })).toBeInTheDocument();
+  });
+
+  it('with chat moved to the extension, the panel that is kept does not hold that one back', async () => {
+    const posted = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+    const last = () => (posted.mock.calls.at(-1)![0] as { type: string }).type;
+    await archivedUnderText('wide');
+    expect(last()).toBe('FM_DASHBOARD_PANEL_AVAILABLE');
+    act(() => setPrefersExtensionForChat(true));
+    expect(composer()).toHaveValue('half a question');
+    expect(last()).toBe('FM_DASHBOARD_PANEL_WITHDRAWN');
+  });
+
+  it('a panel that went before, with its driver: the record', async () => {
+    await open();
+    on(CASE, { body: { ...LIVE, driver_id: 'u-grace' } });
+    act(() => panel.onCaseChanged!('case-1'));
+    await settle();
+    expect(composer()).toBeNull();
+    on(CASE, { body: ARCHIVED });
+    await comeBack();
+    expect(screen.getByTestId('case-record')).toBeInTheDocument();
+  });
+
+  it('the panel is told that the case is archived, and that it no longer is', async () => {
+    await open();
+    expect(panel.archived).toBe(false);
+    on(CASE, { body: ARCHIVED });
+    await comeBack();
+    expect(panel.archived).toBe(true);
+    on(CASE, { body: LIVE });
+    await comeBack();
+    expect(panel.archived).toBe(false);
   });
 
   it('a question refused because the case is being deleted as well keeps the panel', async () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CasePanelMount } from './CasePanelMount';
+import { CasePanelMount, type CasePanelProps } from './CasePanelMount';
 
 /**
  * The conversation, docked beside the case record (ADR-018 D2).
@@ -31,13 +31,12 @@ export function ConversationDock({
   readOnly,
   open,
   onToggle,
-  onCaseChanged,
-}: {
+  ...panel
+}: CasePanelProps & {
   caseId: string;
   readOnly: boolean;
   open: boolean;
   onToggle: () => void;
-  onCaseChanged?: (caseId: string) => void;
 }) {
   // STATE ADJUSTED DURING RENDER, which is React's own documented pattern for
   // deriving from a prop that has changed — not a ref. A ref looks tempting
@@ -116,8 +115,9 @@ export function ConversationDock({
           <CasePanelMount
             caseId={caseId}
             readOnly={readOnly}
+            place="dock"
             visible={open}
-            onCaseChanged={onCaseChanged}
+            {...panel}
           />
         )}
       </div>

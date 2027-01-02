@@ -671,7 +671,7 @@ describe('a dock turn refused while a delete of its case runs (faultmaven-dashbo
     const onCaseChanged = vi.fn();
     const { container } = render(
       <MemoryRouter>
-        <CasePanelMount caseId={CASE_ID} readOnly={false} visible onCaseChanged={onCaseChanged} />
+        <CasePanelMount caseId={CASE_ID} readOnly={false} place="dock" visible onCaseChanged={onCaseChanged} />
       </MemoryRouter>,
     );
     await waitFor(() => expect(container.querySelector('textarea')).not.toBeNull());
@@ -814,7 +814,7 @@ describe('the dock’s Case Closed card for a case closed mitigation_sufficient 
     const { CasePanelMount } = await import('../../components/CasePanelMount');
     render(
       <MemoryRouter>
-        <CasePanelMount caseId={CASE_ID} readOnly={false} visible onCaseChanged={vi.fn()} />
+        <CasePanelMount caseId={CASE_ID} readOnly={false} place="dock" visible onCaseChanged={vi.fn()} />
       </MemoryRouter>,
     );
 

@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  panelPlaceFor,
   resolveCaseConversationLayout,
+  resolveCasePage,
   resolveConversationSurface,
   type ConversationSurface,
   type ConversationSurfaceInput,
@@ -163,6 +165,48 @@ describe('what the page derives from it', () => {
           }
         }
       }
+    }
+  });
+});
+
+describe('the case page, an archived case included (faultmaven#3576)', () => {
+  const T1 = '2026-12-20T12:00:00Z';
+  const T2 = '2026-12-27T12:00:00Z';
+  /** Every live layout there is: driver or not, chat moved or not, each width, dock open or not. */
+  const LIVE = [true, false].flatMap((isDriver) =>
+    [true, false].flatMap((prefersExtension) =>
+      [true, false].flatMap((dockFits) =>
+        [true, false].map((dockOpen) => ({ isDriver, prefersExtension, dockFits, dockOpen })))));
+  const page = (input: ConversationSurfaceInput, of: Partial<Parameters<typeof resolveCasePage>[0]>) =>
+    resolveCasePage({
+      live: resolveCaseConversationLayout(input), dockOpen: input.dockOpen,
+      archivedAt: T1, openedAt: null, panelAt: null, ...of,
+    });
+
+  it.each(LIVE)('$isDriver $prefersExtension $dockFits $dockOpen', (input) => {
+    const live = resolveCaseConversationLayout(input);
+    // Live: the one rule, whatever was opened before or stands there.
+    for (const of of [{}, { panelAt: 'dock' as const }, { openedAt: T1, panelAt: 'tab-live' as const }]) {
+      expect(page(input, { ...of, archivedAt: null })).toEqual({ shows: 'live', layout: live });
+    }
+    // Archived with no rendered panel: the record, on a page that grows.
+    expect(page(input, {})).toMatchObject({ shows: 'record', layout: { dockPresent: false, viewportBounded: false } });
+    // With one: it stays where it stands, whatever the live rule says by now.
+    expect(page(input, { panelAt: 'dock' })).toMatchObject({
+      shows: 'kept', layout: { dockPresent: true, surface: input.dockOpen ? 'dock' : 'tab-record', viewportBounded: true },
+    });
+    expect(page(input, { panelAt: 'tab-live' })).toMatchObject({
+      shows: 'kept', layout: { dockPresent: false, surface: 'tab-live', viewportBounded: true },
+    });
+    // Its record opened: this archive's only.
+    expect(page(input, { panelAt: 'dock', openedAt: T1 }).shows).toBe('record');
+    expect(page(input, { panelAt: 'dock', openedAt: T1, archivedAt: T2 }).shows).toBe('kept');
+  });
+
+  it('a panel stands where the live layout mounts one, a collapsed dock included', () => {
+    for (const input of LIVE) {
+      const { dockPresent, surface } = resolveCaseConversationLayout(input);
+      expect(panelPlaceFor(input)).toBe(dockPresent ? 'dock' : surface === 'tab-live' ? 'tab-live' : null);
     }
   });
 });
