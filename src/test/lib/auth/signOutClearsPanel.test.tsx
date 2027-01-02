@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -234,6 +234,11 @@ describe('another account signs in where one is signed in', () => {
       useTeamSharing();
       return <p>a case</p>;
     }
+    let mounts = 0;
+    function Mounted({ children }: { children: ReactNode }) {
+      useEffect(() => { mounts++; }, []);
+      return children;
+    }
     const openApp = (path: string) => {
       vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
         const { pathname } = new URL(String(input));
@@ -246,7 +251,7 @@ describe('another account signs in where one is signed in', () => {
           <AuthProvider>
             <Address />
             <Routes>
-              <Route path="/login" element={<LoginPage />} />
+              <Route path="/login" element={<Mounted><LoginPage /></Mounted>} />
               <Route path="/auth/sso/callback" element={<SSOCallbackPage />} />
               <Route path="/cases/alices-case" element={<ProtectedRoute><CasePage /></ProtectedRoute>} />
               <Route path="*" element={<p>landed</p>} />
@@ -260,12 +265,16 @@ describe('another account signs in where one is signed in', () => {
       fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }));
       await waitFor(() => expect(answer).toBeDefined());
     };
+    const messagesToTheExtension = () => {
+      const post = vi.spyOn(window, 'postMessage');
+      return () => post.mock.calls.filter(([message]) => (message as { type?: string }).type === 'FM_AUTH_SUCCESS');
+    };
     beforeEach(() => { answer = undefined!; });
 
     it.each([
       ['the login page', '/login', null, /^\/(?!login|cases\/)/],
       ['the login page, with one saved before', '/login', SAVED, /^\/auth\/authorize\?client_id=ext$/],
-      ["the extension's sign-in", '/login?source=extension', null, /^\/login$/],
+      ["the extension's sign-in", '/login?source=extension&via=popup', null, /^\/login\?source=extension&via=popup$/],
       ['the single sign-on callback', '/auth/sso/callback?code=c1', null, /^\/(?!login|cases\/)/],
     ])('%s: Forward to a page of the former account before the answer does not send the next one there', async (_name, path, saved, landed) => {
       await authManager.saveAuthState(TEST_AUTH_STATE);
@@ -275,6 +284,7 @@ describe('another account signs in where one is signed in', () => {
       else await waitFor(() => expect(answer).toBeDefined());
       act(() => go(1));
       expect(await screen.findByText('a case')).toBeInTheDocument();
+      const messages = messagesToTheExtension();
       const saves: string[] = [];
       const real = sessionStorage;
       vi.stubGlobal('sessionStorage', {
@@ -292,6 +302,29 @@ describe('another account signs in where one is signed in', () => {
       expect(saves).toContain(`${KEY} /cases/alices-case`);
       expect(sessionStorage.getItem(KEY)).toBeNull();
       await expect(authManager.peekAccessToken()).resolves.toBe('tok-bob');
+      expect(screen.queryByText('Sign in Successful!') !== null).toBe(path.includes('source=extension'));
+      expect(messages()).toHaveLength(path.startsWith('/login') ? 1 : 0);
+    });
+
+    it("the extension's sign-in, with no page opened meanwhile: the card comes once, in place, and the extension is told once", async () => {
+      openApp('/login?source=extension');
+      await signInAsBob();
+      const messages = messagesToTheExtension();
+      const mounted = mounts;
+      const card: boolean[] = [];
+      const watch = new MutationObserver(() => card.push(screen.queryByText('Sign in Successful!') !== null));
+      watch.observe(document.body, { childList: true, subtree: true });
+      answer(json(tokens));
+      expect(await screen.findByText('Sign in Successful!')).toBeInTheDocument();
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      watch.disconnect();
+      expect(card.slice(card.indexOf(true))).not.toContain(false);
+      expect(mounts).toBe(mounted);
+      expect(here).toBe('/login?source=extension');
+      expect(messages()).toHaveLength(1);
+      // The entry after it is still there: none was added.
+      act(() => go(1));
+      expect(here).toBe('/cases/alices-case');
     });
 
     it('is kept by a sign-in that fails, and the next try goes there', async () => {

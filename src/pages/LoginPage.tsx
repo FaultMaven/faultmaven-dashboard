@@ -198,6 +198,9 @@ export default function LoginPage() {
 
       if (isExtensionLogin) {
         setLoading(false);
+        // Back to the address it was submitted from, which shows the success card: after
+        // Forward before the answer, another page is open.
+        navigate(location, { replace: true });
         return;
       }
 
