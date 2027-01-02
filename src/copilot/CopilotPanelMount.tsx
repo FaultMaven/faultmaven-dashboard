@@ -8,7 +8,7 @@ import type {
 } from '@faultmaven/copilot-ui';
 import { getAccountProfile } from '../lib/auth/functions';
 import { usePanelAdvertisement } from './usePanelAdvertisement';
-import { installPageSingletons } from './pageSingletons';
+import { installPageSingletons, tellOfSignOuts } from './pageSingletons';
 import { createWebHostCapabilities } from './webHost';
 import { createWebSession, hostUserFromProfile } from './webSession';
 
@@ -113,19 +113,17 @@ export default function CopilotPanelMount({
 
   useEffect(() => {
     let cancelled = false;
-    // What THIS mount installed, if it got that far. The cleanup compares
-    // identity before clearing — see the note there.
-    let installedTransport: unknown;
-
-    // Held so the cleanup below can clear exactly what this mount installed,
-    // without importing the package a second time.
     const loadedUi = import('@faultmaven/copilot-ui');
+    tellOfSignOuts(loadedUi);
 
     (async () => {
       // In parallel: the chunk is a network fetch and so is the profile, and
       // neither needs the other. Awaiting them in sequence made the panel's
       // time-to-first-paint the sum of two round trips for no reason.
       const [ui, profile] = await Promise.all([loadedUi, getAccountProfile()]);
+      // Gone meanwhile, by a sign-out for one: this profile's transport must not be
+      // installed over the next account's. Everything below is synchronous.
+      if (cancelled) return;
 
       const capabilities = createWebHostCapabilities((path) => navigateRef.current(path));
 
@@ -135,11 +133,8 @@ export default function CopilotPanelMount({
       // build config. Neither belongs to a session, so tying them to a
       // component's lifetime was a category error — and a damaging one: the
       // shell unmounts the panel on sign-out, while the package's purge of the
-      // signed-out user's data is still running. That purge is fire-and-forget
-      // with four store-backed steps, so an unmount that pulled the store out
-      // from under it made it throw `No HostStore installed` four times and
-      // leave most of `fm.copilot.*` behind — the residue this whole exercise
-      // was about, recreated by the cleanup meant to be tidy.
+      // signed-out user's data is still running, and the package is told of
+      // sign-outs for as long as the page lives (`tellOfSignOuts`).
       //
       // Installing once is safe precisely because they are page-scoped: a
       // second mount would install equivalent values, so it does not.
@@ -150,8 +145,12 @@ export default function CopilotPanelMount({
         CredentialUnavailable: ui.CredentialUnavailableError,
       });
 
-      // Held so the cleanup can tell OUR transport from a later mount's.
-      const transport = {
+      // Replaced by the next mount's, before that one's panel renders, and never
+      // cleared. A mount that clears can take a later mount's: one gone before the
+      // package came did (faultmaven#3681). Left behind it serves nobody else, since
+      // `accessToken()` throws once `user` is not signed in, and what this panel still
+      // sends for `user` needs it: the question of a case being created as it closes.
+      ui.setApiTransport({
         baseUrl: () => capabilities.endpoints.apiUrl(),
         accessToken: () => session.accessToken(),
         // Through the same store everything else reads this key from. A direct
@@ -172,11 +171,8 @@ export default function CopilotPanelMount({
         // The bearer the refused request carried, so the refresh names THAT
         // token as rejected rather than whatever storage holds now (copilot#348).
         onUnauthorized: (rejectedBearer: string) => session.onUnauthorized(rejectedBearer),
-      };
-      ui.setApiTransport(transport);
-      installedTransport = transport;
+      });
 
-      if (cancelled) return;
       setPanel({ Panel: ui.CopilotPanel, host: { ...capabilities, session } });
     })().catch((err: unknown) => {
       if (cancelled) return;
@@ -185,42 +181,7 @@ export default function CopilotPanelMount({
 
     return () => {
       cancelled = true;
-      // ONLY the transport. It is the one session-bound singleton — it closes
-      // over this mount's credential — so it is the one a later mount must not
-      // inherit. The store and the endpoints stay: see above.
-      //
-      // Clearing it here cannot strand the purge. Its first step goes through
-      // the transport and will warn if this got there first; every step that
-      // actually removes data goes through the store, which is still installed.
-      // And the credential itself is already fenced: `accessToken()` throws
-      // once AuthManager has no session, so a surviving poll cannot issue an
-      // authenticated request with a stale transport either way.
-      void loadedUi
-        .then((ui) => {
-          // ONLY IF IT IS STILL OURS. The transport is a module singleton and
-          // this clear is asynchronous, so a mount that replaces this one can
-          // install its transport before this `.then` runs — and an unguarded
-          // clear would then delete the LIVE one, leaving the surviving panel
-          // unable to make a single request, silently, until it remounts.
-          //
-          // Two mounts now swap in one commit for a reason that has nothing to
-          // do with navigation: crossing the dock's width breakpoint moves the
-          // panel between the dock and the Transcript tab (ADR-018 D2). Before
-          // that, the panel only moved when the whole page unmounted.
-          //
-          // The guard is SKIPPED where the comparison is unavailable rather
-          // than failing closed: a package without `getApiTransport` is the
-          // world before this race existed, and silently never clearing would
-          // leak a credential-bound singleton for the life of the page.
-          const canCompare = typeof ui.getApiTransport === 'function';
-          if (installedTransport && canCompare && ui.getApiTransport() !== installedTransport) {
-            return;
-          }
-          ui.clearApiTransport();
-        })
-        .catch(() => {
-          // The import never resolved, so nothing was installed to clear.
-        });
+      // NOTHING is cleared, the transport included: see where it is installed.
     };
 
     // Genuinely empty, not silenced: nothing in here reads `initialCase` any

@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 // The app's `window.browser.storage`, over `localStorage`, as `main.tsx` installs it.
 import '../../lib/storage';
 import { PANEL_STORAGE_NAMESPACE } from '../../lib/copilot/panelStorage';
-import { TEST_AUTH_STATE, TEST_PROFILE } from '../support/authFixtures';
+import { OTHER_AUTH_STATE, TEST_AUTH_STATE, TEST_PROFILE } from '../support/authFixtures';
 
 /**
  * A refresh outage, end to end (faultmaven#1460): the REAL `AuthManager` over
@@ -142,6 +142,32 @@ describe('a refresh outage, through the real AuthManager and the real panel', ()
     await expect(attempt).rejects.toThrow(/no faultmaven session/i);
     await expect(attempt).rejects.not.toBeInstanceOf(ui.CredentialUnavailableError);
     expect(await authManager.holdsSessionFor('u1')).toBe(false);
+  });
+
+  it('who is signed in, asked at every turn of a renewal, is never nobody', async () => {
+    backend(503);
+    const { authManager, session } = await signedInWithExpiredToken();
+    let renew = (_: Response) => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { renew = resolve; })));
+    const asked: Array<Promise<unknown>> = [];
+    const token = session.accessToken();
+    for (let i = 0; i < 40; i++) {
+      asked.push(session.signedInUser());
+      if (i === 20) renew(json({ access_token: 'tok-new', refresh_token: 'r2', expires_in: 3600 }));
+      await (i % 2 ? Promise.resolve() : new Promise((r) => setTimeout(r, 0)));
+    }
+    await expect(token).resolves.toBe('tok-new');
+    expect(new Set(await Promise.all(asked))).toEqual(new Set([session.user]));
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // Another account's row, and none: nobody this panel is for. Unreadable: no answer.
+    localStorage.setItem('faultmaven_authState', JSON.stringify(OTHER_AUTH_STATE));
+    await expect(session.signedInUser()).resolves.toBeNull();
+    await authManager.saveAuthState(TEST_AUTH_STATE);
+    localStorage.removeItem('faultmaven_authState');
+    await expect(session.signedInUser()).resolves.toBeNull();
+    vi.spyOn(window.browser!.storage.local, 'get').mockRejectedValue(new Error('storage hiccup'));
+    await expect(session.signedInUser()).rejects.toThrow('could not be read');
   });
 
   it('a storage read that fails settles nothing: CredentialUnavailableError, and no refresh is sent', async () => {

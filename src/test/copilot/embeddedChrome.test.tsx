@@ -147,16 +147,12 @@ function stubBackend() {
 }
 
 function stubHost(): WiredHost {
+  const user = { id: 'u1', username: 'ada', displayName: 'Ada L', email: 'ada@example.com', roles: ['user'] };
   return {
     ...createWebHostCapabilities(() => {}),
     session: {
-      user: {
-        id: 'u1',
-        username: 'ada',
-        displayName: 'Ada L',
-        email: 'ada@example.com',
-        roles: ['user'],
-      },
+      user,
+      signedInUser: async () => user,
       accessToken: async () => 'tok-live',
       onUnauthorized: (): AuthOutcome => 'ended',
       signOut: null,
@@ -185,6 +181,9 @@ async function renderDashboardPage() {
   await waitFor(() => {
     expect(result.container.textContent).not.toMatch(/connecting to faultmaven/i);
     expect(result.container.textContent).not.toMatch(/starting the copilot/i);
+    // Nothing of the panel shows until the stored data is its account's: before
+    // that, what the tests below find absent would be absent for no reason.
+    expect(result.container.querySelector('textarea')).not.toBeNull();
   });
   return result;
 }

@@ -24,6 +24,8 @@ const BASELINE_SCOPES: PublishableScope[] = ['personal'];
 // change, so its reference is a stable snapshot between updates.
 let state: State = { scopes: BASELINE_SCOPES, loading: true, error: null };
 let inFlight: Promise<void> | null = null;
+// Raised by every eviction: an answer asked for before one is not the next account's.
+let evictions = 0;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -48,18 +50,21 @@ function getSnapshot(): State {
 
 async function loadScopes(): Promise<void> {
   if (inFlight) return inFlight;
+  const asked = evictions;
   inFlight = (async () => {
     try {
       const scopes = await getAvailableScopes();
+      if (asked !== evictions) return;
       setState({ scopes, loading: false, error: null });
     } catch (e) {
+      if (asked !== evictions) return;
       setState({
         scopes: state.scopes ?? BASELINE_SCOPES,
         loading: false,
         error: e instanceof Error ? e.message : 'Failed to load scopes',
       });
     } finally {
-      inFlight = null;
+      if (asked === evictions) inFlight = null;
     }
   })();
   return inFlight;
@@ -73,9 +78,10 @@ async function loadScopes(): Promise<void> {
  * cached scopes process-wide and never evicted them, so after a logout +
  * different-user login the new user briefly saw the previous user's publishable
  * scopes. This is wired to AuthManager's auth-cleared event (logout / refresh
- * hard-fail) and called explicitly on a fresh login.
+ * hard-fail / another account's login) and called explicitly on a fresh login.
  */
 export function invalidateAvailableScopes(): void {
+  evictions++;
   inFlight = null;
   setState({ scopes: BASELINE_SCOPES, loading: true, error: null });
 }
@@ -104,7 +110,8 @@ export function useAvailableScopes(): State & { refetch: () => Promise<void> } {
     const onFocus = () => void loadScopes();
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
-  }, [snapshot.loading]);
+    // The whole snapshot: an eviction during a load leaves `loading` true, and asks anew.
+  }, [snapshot]);
 
   const refetch = useCallback(() => loadScopes(), []);
 

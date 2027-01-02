@@ -124,6 +124,7 @@ export function makeCopilotUiMock(
     clearHostEndpoints: vi.fn(),
     clearApiTransport: vi.fn(),
     clearPersistedSession: vi.fn().mockResolvedValue(undefined),
+    accountSignedOut: vi.fn(),
     SessionSwitchedError: class SessionSwitchedError extends Error {},
     CredentialUnavailableError: class CredentialUnavailableError extends Error {},
     DASHBOARD_PANEL_ATTR: 'data-faultmaven-dashboard-panel',

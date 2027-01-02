@@ -189,6 +189,21 @@ export function createWebSession(
     },
 
     /**
+     * Whether `user` is still who is signed in, before the panel makes the stored
+     * data theirs. From the stored row alone: nothing is renewed or requested.
+     *
+     * `null` is taken as a sign-out and removes stored data, so it is said only of a
+     * row that was read and is not `user`'s: none, or another account's, which this
+     * host answers with a remount, never by moving this panel. Storage that cannot be
+     * read rejects. A renewal replaces the row in one write, so it never reads as none.
+     */
+    async signedInUser() {
+      const held = await authManager.holdsSessionFor(user.id);
+      if (held === null) throw new Error('The stored FaultMaven session could not be read.');
+      return held ? user : null;
+    },
+
+    /**
      * `null`: the Dashboard's own account menu owns sign-out.
      *
      * Not a no-op — `null` removes the affordance, so the panel renders no
@@ -202,12 +217,12 @@ export function createWebSession(
      *
      * ONE subscription, deliberately. `onAuthCleared` fires for every way a
      * session ends: the account menu's sign-out, AuthManager wiping a
-     * definitively-rejected credential from inside the request path, and — since
-     * the cross-tab decision moved into AuthManager — another tab signing out or
-     * signing a different account in. Subscribing to the storage event as well,
-     * as this did, delivered a cross-tab sign-out to the panel twice while still
-     * missing an account switch entirely, because both listeners only acted on
-     * `null`.
+     * definitively-rejected credential from inside the request path, another
+     * account signing in on this tab, and — since the cross-tab decision moved
+     * into AuthManager — another tab signing out or signing a different account
+     * in. Subscribing to the storage event as well, as this did, delivered a
+     * cross-tab sign-out to the panel twice while still missing an account switch
+     * entirely, because both listeners only acted on `null`.
      *
      * Only a signed-OUT transition is reported. A different account signing in
      * is not something this panel adopts in place: the Dashboard routes identity

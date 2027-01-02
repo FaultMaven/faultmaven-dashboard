@@ -72,8 +72,10 @@ function panelKeys(): string[] {
   return Object.keys(localStorage)
     .filter((k) => k.startsWith(PANEL_STORAGE_NAMESPACE))
     .map((k) => k.slice(PANEL_STORAGE_NAMESPACE.length))
-    // A boolean about onboarding, owned by the browser rather than the session.
-    .filter((k) => k !== 'hasCompletedFirstRun')
+    // A boolean about onboarding, owned by the browser rather than the session, and the
+    // record of whose the rest was: the package leaves it, and the real
+    // `AuthManager.clearAuthState`, a double here, removes it.
+    .filter((k) => k !== 'hasCompletedFirstRun' && k !== 'faultmaven_data_owner_id')
     .sort();
 }
 
