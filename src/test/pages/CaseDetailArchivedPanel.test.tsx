@@ -321,6 +321,20 @@ describe('focus in what goes', () => {
     expect(document.activeElement).toBe(notice());
   });
 
+  it.each(['wide', 'narrow'] as const)('%s: in the message box, as the case is found archived: the panel\'s notice, and nothing scrolls', async (width) => {
+    await openWithText(width);
+    act(() => composer()!.focus());
+    expect(document.activeElement).toBe(composer());
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    serve(ARCHIVED);
+    await comeBack();
+    const panels = within(screen.getByTestId('copilot-panel')).getByRole('note');
+    expect(panels).toHaveTextContent(PANEL_NOTICE);
+    expect(document.activeElement).toBe(panels);
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    expect(unsent()).toHaveTextContent('half a question');
+  });
+
   it('in the record, and on "Open the record", as the archiving is undone', async () => {
     await openWithText();
     serve(ARCHIVED);

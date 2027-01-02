@@ -767,6 +767,20 @@ describe('archived while its panel is on the page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(sentence);
   };
   const DELETING = { ...ARCHIVED, deleting: true };
+  /** The read of a change, sent while the case was there, and the timer's 404 after it; `order` is who answers when. */
+  const overtaken = async (order: (old: () => void, timers: () => void) => (() => void)[]) => {
+    const answers: (() => void)[] = [];
+    const held = (answer: Answer) => on(CASE, () => new Promise((resolve) => answers.push(() => resolve(answer as never))));
+    held({ body: DELETING });
+    await changed();
+    held(refusal(404, 'CASE_NOT_FOUND'));
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(answers).toHaveLength(2);
+    for (const answer of order(answers[0], answers[1])) {
+      await act(async () => answer());
+      await settle();
+    }
+  };
 
   it('resized and undone, then a change the panel tells of: the text and the sentence stay', async () => {
     await archivedUnderText('wide');
@@ -808,12 +822,8 @@ describe('archived while its panel is on the page', () => {
       on(CASE, refusal(404, 'CASE_NOT_FOUND'));
       return changed();
     }],
-    ['is asked for again by the timer, which answers first', async () => {
-      on(CASE, () => new Promise(() => {}));
-      await changed(); // That read is on its way for good.
-      on(CASE, refusal(404, 'CASE_NOT_FOUND'));
-      await act(() => vi.advanceTimersByTimeAsync(2_000));
-    }],
+    ['is read again by the timer, and the overtaken read answers first', () => overtaken((old, timers) => [old, timers])],
+    ['is read again by the timer, and the overtaken read answers last', () => overtaken((old, timers) => [timers, old])],
   ])('the panel tells of a change, and the case %s: the not-found page', async (_what, then) => {
     await archivedUnderText('wide', DELETING);
     await then();
